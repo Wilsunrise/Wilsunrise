@@ -65,7 +65,9 @@ def sun_data(day: date) -> dict[str, str]:
 
 def font_face(family: str, ttf: str, text: str, weight: int = 400) -> str:
     """Sous-ensemble WOFF2 limité aux glyphes de `text`, en @font-face base64."""
-    font = TTFont(FONTS / ttf)
+    # recalcTimestamp=False : head.modified reste celui du fichier source,
+    # sinon chaque génération produit une police différente (et un commit inutile).
+    font = TTFont(FONTS / ttf, recalcTimestamp=False)
     opts = subset.Options()
     opts.flavor = "woff2"
     opts.layout_features = ["kern", "liga", "tnum"]
