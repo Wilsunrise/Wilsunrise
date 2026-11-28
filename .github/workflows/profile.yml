@@ -56,7 +56,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(TZ=Europe/Paris git log -1 --format=%H --author='github-actions\[bot\]' --since=midnight)" ]; then
+          # Run planifié : un commit du bot par jour au plus. Un lancement manuel n'est pas bloqué.
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && \
+             [ -n "$(TZ=Europe/Paris git log -1 --format=%H --author='github-actions\[bot\]' --since=midnight)" ]; then
             echo "déjà un commit du bot aujourd'hui"; exit 0
           fi
           git add assets/ data/

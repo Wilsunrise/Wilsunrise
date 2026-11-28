@@ -397,14 +397,13 @@ def card_rhythm(data: dict, mode: str) -> str:
     matrix = rh["matrix"]
     total = sum(rh["by_weekday"])
     peak = max((v for row in matrix for v in row), default=1) or 1
-    pd, ph = max(((d, h) for d in range(7) for h in range(24)), key=lambda c: matrix[c[0]][c[1]])
     rise, sset = sun_times(date.fromisoformat(data["as_of"]))
 
     cart = "WILSUNRISE / 04"
     meta = f"HEURE DE PARIS · {total} COMMITS"
     title = "Rythme"
     first = month_label(data["first_commit_month"])
-    sub = f"Mes commits par jour et par heure depuis {first}. Le plus souvent : le {DAYS_FR[pd]} vers {ph} h."
+    sub = f"Mes commits par jour de la semaine et par heure, depuis {first}."
 
     cell_w = (CW - RH_LABEL_W - RH_TOTAL_W - 23 * RH_COL_GAP) / 24
     gx = RH_LABEL_W
@@ -454,10 +453,8 @@ def card_rhythm(data: dict, mode: str) -> str:
 
     height = HEAD_H + 24 + plot_h + 14 + 13 + FOOT_H + 8
     busiest_day = max(range(7), key=lambda d: rh["by_weekday"][d])
-    busiest_hour = max(range(24), key=lambda h: rh["by_hour"][h])
-    alt = (f"Rythme, heure de Paris : {total} commits. Jour le plus actif : {DAYS_FR[busiest_day]} "
-           f"({rh['by_weekday'][busiest_day]} commits). Heure la plus active : {busiest_hour} h "
-           f"({rh['by_hour'][busiest_hour]} commits). Créneau le plus fréquent : le {DAYS_FR[pd]} vers {ph} h.")
+    alt = (f"Rythme, heure de Paris : grille des jours et des heures de mes {total} commits depuis {first}. "
+           f"Jour le plus actif : {DAYS_FR[busiest_day]} ({rh['by_weekday'][busiest_day]} commits).")
     mono_text = (cart + meta + "".join(rh["weekdays"]) + " h" + f"lever {rise}coucher {sset}"
                  + f"moinsplus · case pleine : {peak} commits"
                  + f"soleil à Bidart le {short_date(data['as_of'], True)}")
