@@ -6,9 +6,8 @@ Lit data/github.json (agrégats seulement) et écrit dans assets/ :
 - card-rhythm-{light,dark}.svg    « Rythme » : heures et jours de la semaine (heure de Paris)
 
 Rendu : SVG contenant un foreignObject (HTML/CSS), 840 de large. Polices IBM Plex
-en sous-ensemble WOFF2 inline. Cartes statiques (DESIGN.md §5) : l'état final est
-dessiné directement, sans animation, pour qu'une capture, un aperçu ou une image
-hors écran ne montre jamais une carte vide.
+en sous-ensemble WOFF2 inline. Animation courte au chargement (< 2 s), puis fixe ;
+avec prefers-reduced-motion, l'état final est affiché directement.
 
 Usage : python generator/cards.py
 """
@@ -36,6 +35,8 @@ BASE_CSS = """
 .sub{font:18px/1.3 'Plex Sans',system-ui,sans-serif;color:var(--muted);margin-top:6px}
 .mono{font-family:'Plex Mono',ui-monospace,monospace}
 """
+
+ANIM_WRAP = "@media (prefers-reduced-motion:no-preference){%s}"
 
 def css_vars(mode: str) -> str:
     return ".card{" + "".join(f"--{k}:{v};" for k, v in PALETTE[mode].items()) + "}"
@@ -77,6 +78,13 @@ NOW_CSS = """
 .axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 """
 
+NOW_ANIM = """
+.bar{animation:grow 1.1s cubic-bezier(.2,.7,.3,1) both}
+.cote,.val{animation:fade .5s ease-out both}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+"""
+
 def now_rows(recent: dict) -> list[dict]:
     """Langages à couleur fixe (lang_color), puis « Autres » regroupé en muted
     (DESIGN.md, règle des 3 couleurs)."""
@@ -106,12 +114,13 @@ def card_now(data: dict, mode: str) -> str:
     html.append('<i class="datum"></i>')
     for i, row in enumerate(rows):
         pct = row["share"] * 100
+        delay_bar, delay_txt = 0.12 * i, 1.0 + 0.12 * i
         note = f' <small>· {esc(row["note"])}</small>' if row["note"] else ""
         html.append(
             f'<div class="row"><span class="lang">{esc(row["label"])}</span>'
-            f'<i class="bar" style="width:{pct:.2f}%;background:var(--{row["color"]})"></i>'
-            f'<i class="cote" style="width:{pct:.2f}%"></i>'
-            f'<span class="val" style="left:calc({pct:.2f}% + 14px)">'
+            f'<i class="bar" style="width:{pct:.2f}%;background:var(--{row["color"]});animation-delay:{delay_bar:.2f}s"></i>'
+            f'<i class="cote" style="width:{pct:.2f}%;animation-delay:{delay_txt:.2f}s"></i>'
+            f'<span class="val" style="left:calc({pct:.2f}% + 14px);animation-delay:{delay_txt:.2f}s">'
             f'{fr_number(pct)} %{note}</span></div>'
         )
     html.append("</div>")
@@ -126,7 +135,7 @@ def card_now(data: dict, mode: str) -> str:
         sans=sub + "".join(row["label"] for row in rows),
         mono=cart + meta + " %,·" + "".join(row["note"] for row in rows),
     )
-    css = css_vars(mode) + BASE_CSS + NOW_CSS
+    css = css_vars(mode) + BASE_CSS + NOW_CSS + ANIM_WRAP % NOW_ANIM
     return svg(alt, height, fonts, css, "".join(html))
 
 
@@ -177,6 +186,11 @@ TL_CSS = """
 .tick{width:1px;height:6px;background:var(--muted)}
 .year{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--muted);white-space:nowrap}
 .legend{margin-top:16px}
+"""
+
+TL_ANIM = """
+.col b{animation:rise .8s cubic-bezier(.2,.7,.3,1) both}
+@keyframes rise{from{transform:translateY(100%)}to{transform:translateY(0)}}
 """
 
 def timeline_layout(months: list[dict]) -> tuple[list[tuple[float, float]], float]:
@@ -269,11 +283,11 @@ def card_timeline(data: dict, mode: str) -> str:
                     f'{esc(month_txt)} · <strong>{esc(lang_txt)}</strong></span>')
 
     # colonnes
-    for m, (x, w) in zip(months, layout):
+    for k, (m, (x, w)) in enumerate(zip(months, layout)):
         if m["commits"]:
             h = max(3, round(TL_BARS * m["commits"] / peak))
             html.append(f'<i class="col" style="left:{x:.1f}px;width:{w:.1f}px;height:{h}px;top:{base - h}px">'
-                        f'<b style="background:var(--{lang_color(m["dominant"])})"></b></i>')
+                        f'<b style="background:var(--{lang_color(m["dominant"])});animation-delay:{0.9 * k / max(1, len(months) - 1):.2f}s"></b></i>')
         else:
             html.append(f'<i class="empty" style="left:{x + w / 2 - 0.5:.1f}px;top:{base - 7}px"></i>')
     html.append(f'<i class="horizon" style="top:{base}px"></i>')
@@ -316,7 +330,8 @@ def card_timeline(data: dict, mode: str) -> str:
                  + "".join(ranked) + f"Autres barre max : {peak} mois vide")
     fonts = fonts_for(sans_sb=title, sans=sub, mono=mono_text)
     horizon = "ink" if mode == "light" else "sun"
-    css = css_vars(mode) + f".card{{--horizon:var(--{horizon})}}" + BASE_CSS + COMMON_CSS + TL_CSS
+    css = (css_vars(mode) + f".card{{--horizon:var(--{horizon})}}" + BASE_CSS + COMMON_CSS + TL_CSS
+           + ANIM_WRAP % TL_ANIM)
     return svg(alt, height, fonts, css, "".join(html))
 
 
@@ -344,6 +359,11 @@ RH_CSS = """
   border-bottom:7px solid var(--sun);transform:translateX(-5px)}
 .sunlbl{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--sun_text);white-space:nowrap}
 .legend{margin-top:14px}
+"""
+
+RH_ANIM = """
+.cell{animation:fade .5s ease-out both}
+@keyframes fade{from{opacity:0}}
 """
 
 def level(v: int, peak: int) -> float:
@@ -405,7 +425,7 @@ def card_rhythm(data: dict, mode: str) -> str:
             lv = level(matrix[d][h], peak)
             if lv:
                 html.append(f'<i class="cell" style="left:{x:.1f}px;top:{y}px;width:{cell_w:.1f}px;'
-                            f'background:{tint(lv)}"><i></i></i>')
+                            f'background:{tint(lv)};animation-delay:{0.04 * h + 0.02 * d:.2f}s"><i></i></i>')
             else:
                 html.append(f'<i class="zero" style="left:{x:.1f}px;top:{y}px;width:{cell_w:.1f}px"></i>')
         html.append(f'<span class="tot" style="left:{CW - 44}px;top:{y}px">{rh["by_weekday"][d]}</span>')
@@ -442,7 +462,8 @@ def card_rhythm(data: dict, mode: str) -> str:
                  + f"soleil du {short_date(data['as_of'], True)}")
     fonts = fonts_for(sans_sb=title, sans=sub, mono=mono_text)
     horizon = "ink" if mode == "light" else "sun"
-    css = css_vars(mode) + f".card{{--horizon:var(--{horizon})}}" + BASE_CSS + COMMON_CSS + RH_CSS
+    css = (css_vars(mode) + f".card{{--horizon:var(--{horizon})}}" + BASE_CSS + COMMON_CSS + RH_CSS
+           + ANIM_WRAP % RH_ANIM)
     return svg(alt, height, fonts, css, "".join(html))
 
 

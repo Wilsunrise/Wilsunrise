@@ -8,8 +8,6 @@
 
 Étudiant ingénieur à l'ESTIA : mécatronique, IA, outils et logiciels.
 
-<!-- Présentation (à écrire par Wilson) : 3 à 5 lignes en français, puis une ligne en anglais en italique. Voir DESIGN.md §6. -->
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/card-now-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/card-now-light.svg">
