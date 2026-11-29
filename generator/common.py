@@ -18,6 +18,7 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = Path(__file__).resolve().parent / "fonts"
 ASSETS = ROOT / "assets"
+LIVE = ROOT / "live"         # WebP du jour : publiés sur la branche live-assets, jamais sur main
 
 logging.getLogger("fontTools.subset").setLevel(logging.ERROR)
 
@@ -88,14 +89,14 @@ def fr_number(x: float, digits: int = 1) -> str:
 
 
 def sheet_no(asset: str) -> str:
-    """Numéro de feuille du cartouche (« 02 ») selon l'ordre réel des images du README.
+    """Numéro de feuille du cartouche (« 02 ») selon l'ordre réel des images du README (SVG ou WebP).
 
     Une image pas encore insérée dans le README prend le numéro suivant la dernière.
     """
     import re
 
     order: list[str] = []
-    for name in re.findall(r'assets/([\w-]+)-light\.svg', (ROOT / "README.md").read_text(encoding="utf-8")):
+    for name in re.findall(r'assets/([\w-]+)-light\.(?:svg|webp)', (ROOT / "README.md").read_text(encoding="utf-8")):
         if name not in order:
             order.append(name)
     n = order.index(asset) + 1 if asset in order else len(order) + 1

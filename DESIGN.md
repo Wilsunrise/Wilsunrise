@@ -5,7 +5,7 @@ Thème : **sunrise**. Direction retenue et figée : **Épure**.
 Le profil montre une seule scène à deux heures différentes :
 
 - le **mode clair** est le lever du soleil ;
-- le **mode sombre** est la fin d'une nuit étoilée, à l'aube nautique.
+- le **mode sombre** est la fin d'une nuit étoilée, le soleil encore sous l'horizon.
 
 Un même horizon traverse tout le README.
 
@@ -18,7 +18,7 @@ Le profil est un dessin technique au lever du jour :
 - chaque image porte un cartouche, comme une feuille de plan (`WILSUNRISE / 01`) ;
 - la nuit, la scène est la même : le soleil est sous l'horizon, ses arcs dépassent à peine, l'horizon devient une ligne orange et une lueur monte du bas du ciel.
 
-Les données affichées sont vraies : heure du lever, aube nautique, langages, rythme. Le dessin en traits fins sur fond uni les garde lisibles.
+Le profil montre le métier visé : la **simulation numérique** (mécanique des fluides, thermique). Les données affichées sont vraies : la simulation est réellement calculée chaque nuit, et sa légende dit comment. Aucun lieu n'est affiché. Le dessin en traits fins sur fond uni garde le tout lisible.
 
 ## 2. Palettes
 
@@ -97,13 +97,13 @@ Les tailles sont en unités du `viewBox`, sur une largeur de 840. Sur mobile (en
 2. **Lignes de niveau.** Le soleil est entouré de cercles concentriques dont l'espacement grandit (rayons 46, 62, 80, 100) et dont l'opacité baisse (100, 55, 30, 15 %). La nuit, le centre est 40 unités sous l'horizon, avec les rayons 62, 80, 100 et 124. Les cercles sont tracés en arcs `<path>` pour un rendu identique dans tous les moteurs. Ce même motif sert pour les anneaux et les jauges.
 3. **Cote.** Toujours **sous l'horizon**, jamais sur le dessin : lignes de rappel, ligne de cote et pointes ouvertes en `muted`, avec une valeur mono 16. Au plus une cote par image.
 4. **Grille de construction.** Pointillés de 1 px (`2 6`) en `line`. Les lignes sont posées dans les blancs de la composition et ne croisent jamais un texte. Sur la bannière, il y a deux horizontales (y = 60 et y = 162) et deux verticales, tangentes au cercle extérieur du soleil.
-5. **Cartouche.** En haut à gauche de chaque image : `WILSUNRISE / 0n`, en mono 13, capitales, couleur `sun-text`. En haut à droite, on peut ajouter le lieu ou la date. Les numéros suivent l'ordre du README.
+5. **Cartouche.** En haut à gauche de chaque image : `WILSUNRISE / 0n`, en mono 13, capitales, couleur `sun-text`. En haut à droite, on peut ajouter la date ou la nature de l'image. Jamais de lieu. Les numéros suivent l'ordre du README.
 6. **Étoiles** (nuit seulement). Des points de rayon 0,9 à 1,6 en `star`, à des positions fixes et reproductibles (graine), au-dessus de l'horizon et hors des zones de texte.
 7. **Lueur d'aube** (nuit seulement). C'est le seul dégradé autorisé.
 
 Interdits :
 
-- le grain et les filtres ;
+- le grain et les filtres (les traceurs de la simulation ne sont pas un grain : ce sont des données, des particules réellement advectées) ;
 - les ombres portées ;
 - le glassmorphism ;
 - les emojis dans les images.
@@ -126,90 +126,68 @@ Interdits :
   Ensuite, seuls deux mouvements continuent en boucle :
   - de jour, une lueur très lente autour du soleil (opacité de 0,5 à 1, 12 s) ;
   - de nuit, le scintillement des étoiles (opacité de 0,25 à 0,95, cycles de 6, 7 et 9 s, décalés).
-- **Nuit :** la valeur « soleil −12° · aube nautique » est alignée à droite sous l'horizon, sans ligne de rappel.
-- **Cartes de données et ville :** statiques.
+- **Cote de la bannière :** « ø 200 », le diamètre du cercle extérieur, de jour seulement. C'est une cote de dessin, pas une donnée de lieu.
+- **Simulation 02 :** WebP animé (voir section 10), boucle de 7 s ; deux périodes du sillage quand il est périodique, sinon raccord par un fondu de 0,5 s.
 - **`prefers-reduced-motion` :** toutes les animations sont déclarées dans `@media (prefers-reduced-motion: no-preference)`. Sans animation, les styles par défaut donnent l'**état final** : la scène est complète et figée.
 
 ## 6. Maquette du README
 
-Largeur cible : 840 px. Toutes les images sont en pleine largeur (`width="100%"`) et empilées, sans colonnes. Sur mobile, elles se réduisent proportionnellement.
+Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, une tuile vedette en pleine largeur, puis deux tuiles côte à côte (`width="50%"`). Les tuiles sont bord à bord, sans espace : `align="top"`, et aucune espace ni retour à la ligne entre les deux balises `picture` d'une même rangée. Sur téléphone (390 px), les deux tuiles restent côte à côte, réduites à moitié.
 
 ```
-┌────────────────────────────────────────────────────────────┐  01 bannière 840×260
-│ WILSUNRISE / 01             BIDART · 43.44°N 1.55°W · date │  jour : soleil levant
-│ Wilson Sevou                         ( ( (●) ) )           │  nuit : arcs sous l'horizon
-│ Étudiant ingénieur · ESTIA           ( (   ) )             │
+┌────────────────────────────────────────────────────────────┐  01 bannière 840×260 (SVG)
+│ WILSUNRISE / 01                                  date      │
+│ Wilson Sevou                         ( ( (●) ) )           │
 │━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
-│ mécatronique — ia — outils et logiciels  |←── lever ──→|   │
 └────────────────────────────────────────────────────────────┘
-  Présentation (Markdown, texte sélectionnable)
-  3 à 5 lignes en français, puis 1 ligne en anglais en italique.
-
-┌──────────────────────── 02 langages du moment  840×200 ────┐  barre empilée sur 90 jours
-│ ████████████████▓▓▓▓▓▓▓▓░░░░░░  Python 46 · HTML 28 · …    │  au plus 3 couleurs + autres
-└────────────────────────────────────────────────────────────┘
-┌──────────────────────── 03 frise des périodes  840×220 ────┐  une colonne par mois,
-│  2024 ▕▁▂▅▃▁ ……  2025 ▕▂▃▆▇▅▂……  2026 ▕▃▅▇█▆              │  hauteur = commits,
-│  ─ projets perso ─── cours ─── outils ───                  │  bandes = domaines (sans nom de dépôt)
-└────────────────────────────────────────────────────────────┘
-┌──────────────────────── 04 rythme             840×220 ────┐  7 jours × 24 h,
-│ lun ░░░░░░▒▒▓▓█▓▒▒▒▓▓▒░░                                   │  axe x avec marque du lever
-│ …            ↑ lever                                       │  et du coucher à Bidart
-└────────────────────────────────────────────────────────────┘
-┌──────────────────────── 05 WakaTime           840×180 ────┐  7 derniers jours :
-│ 14 h 20 · Python ███████ · HTML ███ · éditeurs …           │  durée, langages, éditeurs
-└────────────────────────────────────────────────────────────┘
-┌──────────────────────── 06 ville              840×360 ────┐  ville isométrique fixe :
-│        ▟▙   ▟█▙  ▟▙▟▙        ▟███▙                         │  1 bâtiment par semaine,
-│ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ │  hauteur = contributions
-└────────────────────────────────────────────────────────────┘  jour : ombres longues, nuit : fenêtres allumées
-  Projets (dépôts publics seulement)
-  [ carte 07a ] [ carte 07b ] chacune 840×120, entourée d'un lien Markdown
-  Contact (Markdown) : LinkedIn · portfolio
-┌──────────────────────── 08 pied de page       840×64  ────┐  horizon + cartouche
-│━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
-│ WILSUNRISE / 08 · feuille 8/8                              │
-└────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────┐  vedette : capsule 1600×600
+│   (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞                   │  (WebP, live-assets)
+│ Capsule type Apollo · Mach · incidence · date              │  une ligne de légende
+├─────────────────────────────┬──────────────────────────────┤
+│  ╲▁▁ i     ◜◝  ◟◞           │   (  ◤▔▔◥                    │  aile 800×600 │ gros plan
+│ NACA 0012 · incidence · Re  │ Gros plan · choc · Mach      │  du choc 800×600
+└─────────────────────────────┴──────────────────────────────┘
+  ▸ Comment c'est calculé   (section dépliable : solveurs, validation Billig, code)
+  ( LinkedIn ↗ )            (bouton SVG, assets/linkedin-*.svg)
 ```
+
+- **Tuiles :** pas de cadre ni de coins arrondis (elles se touchent), pas de cartouche ni de bande de légende. Une seule ligne de légende, courte, en Plex Mono 26 (13 px à l'écran sur 840), `ink` à 82 % sur un fond translucide, en bas à gauche.
+- **Bouton LinkedIn :** pastille 132 × 36, bord `line`, texte Plex Mono 15 en `ink`, flèche sortante en `sun` (tracé). Généré par `generator/button.py`, statique.
+
+Les cartes de statistiques de code (langages, périodes, rythme, ville) ne sont plus affichées. Leurs générateurs restent dans `generator/` pour l'instant.
 
 ### Intégration
 
-Chaque image est insérée ainsi :
+Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite sur une seule ligne :
 
 ```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img src="assets/banner-light.svg" width="100%" alt="…">
-</picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg"><img src="assets/banner-light.svg" width="100%" align="top" alt="…"></picture>
 ```
+
+- **Une par ligne, sauf une rangée de tuiles :** si une balise `picture` écrite sur plusieurs lignes suit une autre image sur la même ligne, GitHub la vide et ne garde que l'image claire (constaté sur la PR #8). Les deux tuiles d'une rangée sont donc chacune écrites sur une seule ligne, collées l'une à l'autre ; vérifier dans le HTML rendu que chaque `srcset` sombre est présent.
 
 - **Liens :** ils ne fonctionnent pas à l'intérieur d'un SVG affiché comme image. Chaque carte de projet est donc enveloppée dans un `<a>` en Markdown.
 - **Texte alternatif :** chaque `alt` décrit l'image et résume la donnée.
 
 ### Données
 
-- La bannière est recalculée chaque jour par `generator/banner.py`, avec astral, pour l'ESTIA à Bidart (43.44°N, 1.55°W, fuseau Europe/Paris).
-- Les cartes 02 à 06 sont générées par des scripts du dépôt, lancés par GitHub Actions.
-- Les cartes ne contiennent que des **agrégats** : langages, heures, nombre de commits par mois. Les noms et descriptions des dépôts privés n'apparaissent jamais.
+- La bannière est datée du jour par `generator/banner.py`. Elle n'affiche aucun lieu.
+- Les trois tuiles sont recalculées chaque nuit : capsule et gros plan par `generator/reentry.py` (section 10), aile par `generator/flow.py` (section 9), en parallèle.
+- **Stockage :** les WebP ne sont jamais commités sur `main`. Le workflow les publie sur la branche `live-assets`, réécrite à chaque calcul (un seul commit, sans historique). Le README les lit sur `raw.githubusercontent.com/…/live-assets/…?v=AAAA-MM-JJ` : la date change chaque jour, ce qui force le cache d'images de GitHub à recharger. Sur `main`, le bot ne commite que du texte : bannière SVG, `data/*.json`, README.
 - Les commits de mise à jour sont signés par `github-actions[bot]`, jamais au nom de Wilson. Ils ne gonflent donc pas son graphe de contributions.
-- **WakaTime :** clé API dans un secret du dépôt. Sans clé, la carte 05 est retirée du README.
-- **La ville 06** utilise le calendrier de contributions public de GitHub, avec la palette ci-dessus.
+- Rien ne vient des dépôts privés : ni nom, ni description, ni contenu.
 
-## 7. Fichiers SVG à produire
+## 7. Images à produire
 
-Tous sont dans `assets/` et existent en `-light.svg` et `-dark.svg`.
+Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 
-| N° | Fichier | Taille (viewBox) | Animé | Générateur | État |
+| N° | Fichier | Taille | Animé | Générateur | État |
 |---|---|---|---|---|---|
-| 01 | `banner` | 840×260 | oui | `generator/banner.py` | fait |
-| 02 | `card-languages` | 840×200 | non | à écrire | — |
-| 03 | `card-timeline` | 840×220 | non | à écrire | — |
-| 04 | `card-rhythm` | 840×220 | non | à écrire | — |
-| 05 | `card-wakatime` | 840×180 | non | à écrire | — |
-| 06 | `city` | 840×360 | non | à écrire | — |
-| 07 | `project-<slug>` | 840×120 | non | à écrire | — |
-| 08 | `footer` | 840×64 | scintillement léger la nuit | à écrire | — |
+| 01 | `banner-*.svg` | 840×260 | oui (CSS) | `generator/banner.py` | fait |
+| — | `reentry-*.webp` | 1600×600 | oui (WebP, 7 s) | `generator/reentry.py` | tuile vedette, sur live-assets |
+| — | `flow-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/flow.py` | tuile, sur live-assets |
+| — | `shock-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/reentry.py` | tuile, sur live-assets |
+| — | `linkedin-*.svg` | 132×36 | non | `generator/button.py` | fait |
 
 ## 8. Vérification
 
@@ -219,3 +197,47 @@ Tous sont dans `assets/` et existent en `-light.svg` et `-dark.svg`.
 - thèmes clair et sombre ;
 - instants 0,5 s, 2 s et 4 s ;
 - une capture « mouvement réduit », prise en ouvrant le SVG directement, car l'émulation de Playwright n'atteint pas un SVG chargé par `<img>`.
+
+## 9. Tuile : aile (`flow.py`)
+
+### Calcul
+
+- **Méthode :** Boltzmann sur réseau, D2Q9, collision BGK régularisée (stable à τ ≈ 0,54). numpy seul, float32.
+- **Domaine :** 800 × 300 mailles. Profil NACA 0012, corde de 110 mailles, Reynolds 600 sur la corde, vitesse amont 0,08 (unités du réseau).
+- **Limites :** entrée Zou-He à vitesse imposée (avec une rampe au démarrage), sortie libre (gradient nul), haut et bas à l'équilibre amont, rebond sur le profil.
+- **Incidence :** entre 15,0° et 21,0°, tirée de l'empreinte SHA-256 de la date. L'image change vraiment chaque jour.
+- **Boucle :** 22 000 pas de mise en régime (en dessous, le sillage évolue encore : raccord de 3,5 % de U en partant à 12 000 pas, 0,5 % au-delà de 22 000), puis 8 000 pas de mesure : période de lâcher (autocorrélation d'une sonde dans le sillage) et champ réduit tous les 10 pas. À Re = 600, le lâcher varie un peu d'un cycle à l'autre : on choisit donc la paire (départ, fin), espacée d'environ deux périodes, dont les champs se ressemblent le plus. Le calcul, déterministe, repart de l'état sauvegardé et enregistre cette boucle en 168 images. Pas de fondu : l'écart de raccord est mesuré et écrit dans `data/flow.json`.
+- **Traceurs :** naissance à une image tirée au hasard, durée de vie finie, vitesse lue dans les champs enregistrés modulo la boucle : leurs trajectoires raccordent aussi.
+- Les paramètres et les mesures (période, écart de raccord, temps de calcul) sont écrits dans `data/flow.json`, qui fournit aussi le texte alternatif.
+
+### Rendu
+
+- **Vorticité :** sens horaire en bleu (`#2D5FA8` → `#86A8E7`), sens anti-horaire en orange (`#E2551B`, `#F59A4A`), sur le fond `night` ou `paper`. Même échelle pour toutes les images d'une boucle (99ᵉ centile de |ω| dans le sillage).
+- **Traceurs :** traînées fines en `ink`, très transparentes, par-dessus la vorticité.
+- **Profil :** dessiné comme un plan coté : plein au fond, contour net en `ink`, corde en trait mixte, arc d'incidence α, et une seule cote (la corde), côté intrados, en `muted`.
+- **Légende :** une ligne (section 6) : profil, incidence, Reynolds. Plus de cartouche, de bande ni de clé des couleurs : le détail est dans la section dépliable du README.
+- **Cadre :** bord `line` et coins arrondis comme les SVG (coins transparents).
+- **Fichier :** tuile WebP animée 800 × 600 : fenêtre de 400 × 300 mailles autour du profil et du sillage proche, 24 images/s, moins de 5 Mo. Encodé image par image (encodeur WebP de Pillow, version fixée) : la mémoire ne dépend pas du nombre d'images (pic mesuré d'environ 0,7 Go). Qualité 45 ; si un fichier dépasse 4,9 Mo, le rendu recommence à 35 puis 25.
+- **Traceurs :** 8 000 particules. Plus de traceurs rend le fichier nettement plus lourd (36 000 : plus de 9 Mo).
+
+## 10. Tuiles : capsule en rentrée atmosphérique et gros plan du choc
+
+### Calcul
+
+- **Équations :** Euler 2D compressibles, gaz parfait (γ = 1,4). Volumes finis sur maillage cartésien, numpy seul, float32. Section plane d'une capsule, pas un calcul axisymétrique : la légende dit « section 2D ».
+- **Schéma :** flux HLLC (Toro), remplacé par HLL dans les mailles voisines d'un choc fort (rapport de pression > 3 sur 3 × 3 mailles), le remède classique au « carbuncle » du choc détaché sur maillage aligné. Reconstruction MUSCL des variables primitives avec limiteur de van Leer, retour à l'ordre 1 sur une face si la reconstruction donne une densité ou une pression négative. Runge-Kutta SSP d'ordre 3 (Shu-Osher), CFL 0,45.
+- **Capsule :** forme type Apollo, diamètre D : bouclier en calotte sphérique de rayon 1,2 D, épaulement torique de 0,05 D, arrière conique à 33°, culot plat de rayon 0,12 D. Frontière immergée à cellules fantômes : chaque cellule fantôme reçoit l'état interpolé à son image miroir par rapport à la paroi, vitesse normale inversée (paroi glissante).
+- **Domaine :** 640 × 240 mailles (8 D × 3 D), D = 80 mailles. Entrée supersonique à gauche, sorties à gradient nul ailleurs.
+- **Jour :** Mach entre 6,0 et 10,0, incidence entre 2,0° et 8,0°, tirés de l'empreinte SHA-256 de la date.
+- **Déroulé :** 25 D/u∞ de mise en régime sur la grille grossière (320 × 120), passage sur la grille fine, 2 D/u∞ de réajustement, 5 D/u∞ de mesure de la période du sillage (autocorrélation de la vitesse transverse sur l'axe, 2,3 D derrière le nez). Si le pic d'autocorrélation dépasse 0,8, la boucle couvre deux périodes ; sinon 3,7 D/u∞. L'écart de raccord est mesuré ; s'il dépasse trois fois l'écart entre deux images voisines (ou sans période nette), la boucle se raccorde par un fondu de 12 images (0,5 s).
+- **Validation, chaque nuit :** cylindre au même Mach, sur deux maillages (R = 20 et 40 mailles), jusqu'à l'état stationnaire. Distance de détachement du choc sur la ligne d'arrêt (densité à mi-chemin du saut d'un choc droit), comparée à la corrélation de Billig (1967) pour un cylindre : Δ/R = 0,386 exp(4,67/M²). La pression d'arrêt est aussi comparée à la formule de Rayleigh (tube de Pitot). L'écart sur la grille fine est écrit dans la légende. Billig n'est pas appliqué à la capsule elle-même : la corrélation vaut pour un cylindre ou une sphère, pas pour une calotte de grand rayon dont le point sonique est à l'épaulement.
+- Tout est écrit dans `data/reentry.json` : paramètres, période, raccord, détachement du choc sur la capsule, validation, temps de calcul, pic de mémoire, poids des fichiers, texte alternatif.
+
+### Rendu
+
+- **Strioscopie numérique :** log(1 + |∇ρ| / 0,8 ρ∞/D), échelle fixée sur la première image (99,7ᵉ centile), en tons dorés : nuit `#0A0F1E` → `#4A3A1E` → `#C99A45` → `#F6E3B4` ; jour `#FBF6EF` → `#E6D3A8` → `#A8792A` → `#5C3E0C`.
+- **Température :** T/T₀ (T₀ : température d'arrêt), seulement dans le gaz de choc devant le bouclier (moins de 0,62 D de la paroi, en avant de l'épaulement). Orange incandescent : nuit `#E2551B` → `#F59A4A` (plus chaud = plus clair), jour `#F59A4A` → `#E2551B`.
+- **Capsule :** plan coté : plein au fond, contour net en `ink`, axe en trait mixte, arc d'incidence « i » à l'intérieur, une seule cote (le diamètre, « D = 80 ») en arrière du culot, lignes de rappel parallèles à l'axe.
+- **Légende :** une ligne : capsule type Apollo, Mach, incidence, date. Aucun logo, aucune mention d'agence spatiale. Méthode et validation sont dans la section dépliable du README.
+- **Gros plan :** même calcul, fenêtre de 2 D × 1,5 D autour du bouclier (de 0,85 D devant le nez à 1,15 D derrière), rendu séparé en 800 × 600. Une seule cote : le détachement du choc, sur la ligne amont qui passe par le nez. Pour que la paroi ne crée pas un faux saut de densité, la strioscopie lit l'état des cellules fantômes dans le solide.
+- **Fichiers :** WebP animés, vedette 1600 × 600 et gros plan 800 × 600, 24 images/s, 7 s, moins de 5 Mo chacun, encodés image par image. Qualité 50 ; au-delà de 4,9 Mo, nouveau rendu de la vue concernée à 40 puis 30.

@@ -1,37 +1,19 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img src="assets/banner-light.svg" width="100%" alt="Wilson Sevou, étudiant ingénieur à l'ESTIA. Lever du soleil sur l'horizon de Bidart à 08:16. En mode sombre : ciel de fin de nuit à Bidart, aube nautique à 07:09.">
-</picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg"><img src="assets/banner-light.svg" width="100%" align="top" alt="Wilson Sevou, étudiant ingénieur à l'ESTIA : simulation numérique, mécanique des fluides, thermique. Dessin technique d'un soleil levant sur l'horizon, coté comme une pièce. En mode sombre : dessin technique d'un ciel étoilé de fin de nuit, le soleil encore sous l'horizon."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/reentry-dark.webp?v=2026-11-29"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/reentry-light.webp?v=2026-11-29"><img src="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/reentry-light.webp?v=2026-11-29" width="100%" align="top" alt="Simulation numérique d'une capsule de forme type Apollo (section 2D) en rentrée atmosphérique, Mach 6,7, incidence 7,3°, équations d'Euler en gaz parfait : choc détaché courbe devant le bouclier et sillage instationnaire, en strioscopie numérique dorée ; gaz de choc chaud près du bouclier en orange. Calcul du 29.11.2026."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/flow-dark.webp?v=2026-11-29"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/flow-light.webp?v=2026-11-29"><img src="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/flow-light.webp?v=2026-11-29" width="50%" align="top" alt="Simulation numérique de l'écoulement autour d'un profil NACA 0012 à 18,8° d'incidence, Reynolds 600, méthode de Boltzmann sur réseau D2Q9 : allée de tourbillons de Kármán dans le sillage. Vorticité en bleu (sens horaire) et en orange (sens anti-horaire), traceurs advectés. Calcul du 29.11.2026."></picture><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/shock-dark.webp?v=2026-11-29"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/shock-light.webp?v=2026-11-29"><img src="https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/shock-light.webp?v=2026-11-29" width="50%" align="top" alt="Gros plan du même calcul : le choc détaché, à 0,40 D devant le bouclier de la capsule (Mach 6,7), et le gaz de choc chauffé en orange entre le choc et la paroi. Strioscopie numérique dorée. Calcul du 29.11.2026."></picture>
 
-# Wilson Sevou
+<details><summary>Comment c'est calculé</summary>
 
-Étudiant ingénieur à l'ESTIA : mécatronique, IA, outils et logiciels.
+Tout est recalculé chaque nuit par GitHub Actions, en Python et numpy, sans logiciel de simulation. Les images du jour sont publiées sur la branche `live-assets`, réécrite à chaque calcul : l'historique de `main` ne grossit pas.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/card-now-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/card-now-light.svg">
-  <img src="assets/card-now-light.svg" width="100%" alt="En ce moment, langages de mes commits sur 30 jours : Python 77,8 %, JavaScript 6,0 %, HTML 1,8 %, Autres 14,4 %.">
-</picture>
+**Capsule (en haut) et gros plan du choc (à droite).** Section plane d'une capsule de forme type Apollo : bouclier en calotte sphérique de rayon 1,2 D, arrière conique à 33°. Équations d'Euler 2D, gaz parfait, volumes finis sur 640 × 240 mailles : flux HLLC (HLL près des chocs forts), reconstruction MUSCL avec limiteur de van Leer, Runge-Kutta SSP d'ordre 3. La capsule est une frontière immergée à cellules fantômes. Mach (6 à 10) et incidence (2 à 8°) changent avec la date ; aujourd'hui Mach <!--mach-->6,66<!--/mach-->, choc détaché à <!--standoff-->0,40<!--/standoff--> D du nez. Rendu en strioscopie numérique (gradient de densité), température du gaz de choc en orange. Le gros plan vient du même calcul, cadré sur le bouclier.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/card-timeline-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/card-timeline-light.svg">
-  <img src="assets/card-timeline-light.svg" width="100%" alt="Périodes : 177 commits répartis sur 36 mois depuis déc. 2023, dont 5 mois actifs. Mois le plus chargé : déc. 2023, 70 commits, surtout en Markdown. Périodes : déc. 2023 · Markdown ; janv. 2024 · HTML ; juin 2024 · Markdown ; oct. 2026 · JavaScript ; nov. 2026 · Python.">
-</picture>
+**Validation.** Le même solveur calcule chaque nuit un cylindre au même Mach. Sa distance de détachement du choc est comparée à la corrélation de Billig (1967), Δ/R = 0,386 exp(4,67/M²) : écart du jour <!--billig-->+3,1 %<!--/billig--> sur le maillage fin (R = 40 mailles), et il diminue quand on raffine.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/card-rhythm-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/card-rhythm-light.svg">
-  <img src="assets/card-rhythm-light.svg" width="100%" alt="Rythme, heure de Paris : grille des jours et des heures de mes 177 commits depuis déc. 2023. Jour le plus actif : dimanche (52 commits).">
-</picture>
+**Aile (à gauche).** Profil NACA 0012 en forte incidence (<!--alpha-->18,8<!--/alpha-->° aujourd'hui), Reynolds 600 : méthode de Boltzmann sur réseau D2Q9. Vorticité en bleu et orange, traceurs advectés ; la boucle couvre deux périodes de lâcher de tourbillons.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/city-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/city-light.svg">
-  <img src="assets/city-light.svg" width="100%" alt="La ville : un bâtiment par semaine sur 53 semaines, 118 contributions, 4 semaines actives ; les 49 autres sont des parcelles vides en pointillés. Semaine la plus haute : 91 contributions, semaine du 22.11.2026.">
-</picture>
+Code : [`generator/reentry.py`](generator/reentry.py), [`generator/flow.py`](generator/flow.py). Choix de dessin : [`DESIGN.md`](DESIGN.md).
 
-<sub>Cartes régénérées chaque nuit à partir de mes commits (dépôts privés compris, en agrégats seulement : langages, mois, heures).</sub>
+</details>
 
-[LinkedIn](https://www.linkedin.com/in/wilson-s-7aba1a295/)
+<a href="https://www.linkedin.com/in/wilson-s-7aba1a295/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/linkedin-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/linkedin-light.svg"><img src="assets/linkedin-light.svg" width="132" alt="LinkedIn de Wilson Sevou"></picture></a>

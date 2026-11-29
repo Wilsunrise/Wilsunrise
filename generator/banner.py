@@ -1,8 +1,7 @@
 """Bannière « sunrise » du profil (feuille 01), en versions claire et sombre.
 
-Données réelles, recalculées chaque jour pour l'ESTIA à Bidart :
-- jour : heure du lever du soleil ;
-- nuit : heure de l'aube nautique (soleil à −12° sous l'horizon).
+Dessin technique d'un soleil levant (jour) ou sous l'horizon (nuit), daté du jour.
+Aucun lieu : ni coordonnées ni heure solaire calculée pour une ville.
 
 Sortie : assets/banner-light.svg et assets/banner-dark.svg.
 Aucune ressource externe : polices IBM Plex en sous-ensemble WOFF2, inline en base64.
@@ -19,15 +18,10 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from astral import Observer
-from astral.sun import dawn, sunrise
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ROOT, font_face, sheet_no  # noqa: E402
 
-# ESTIA, Bidart
-LAT, LON = 43.44, -1.55
-TZ = ZoneInfo("Europe/Paris")
-NAUTICAL = 12  # degrés sous l'horizon
+TZ = ZoneInfo("Europe/Paris")   # pour la date du jour seulement
 
 W, H = 840, 260
 HORIZON = 190
@@ -43,15 +37,6 @@ PALETTES = {
         "sun_text": "#F7AE6B", "line": "#2C3752", "horizon": "#F59A4A", "star": "#F3E7C9",
     },
 }
-
-
-# --------------------------------------------------------------------------- données
-
-def sun_data(day: date) -> dict[str, str]:
-    obs = Observer(latitude=LAT, longitude=LON)
-    rise = sunrise(obs, date=day, tzinfo=TZ)
-    naut = dawn(obs, date=day, tzinfo=TZ, depression=NAUTICAL)
-    return {"sunrise": rise.strftime("%H:%M"), "nautical": naut.strftime("%H:%M")}
 
 
 # --------------------------------------------------------------------------- dessin
@@ -99,17 +84,16 @@ def css(mode: str, rise_px: int) -> str:
     )
 
 
-def render(mode: str, day: date, data: dict[str, str]) -> str:
+def render(mode: str, day: date) -> str:
     p = PALETTES[mode]
     dark = mode == "dark"
 
     cartouche = f"WILSUNRISE / {sheet_no('banner')}"
-    coords = f"BIDART · 43.44°N 1.55°W · {day:%d.%m.%Y}"
+    coords = f"{day:%d.%m.%Y}"
     name = "Wilson Sevou"
     subtitle = "Étudiant ingénieur · ESTIA"
-    tagline = "mécatronique — ia — outils et logiciels"
-    label = (f"soleil −{NAUTICAL}° · aube nautique {data['nautical']}" if dark
-             else f"lever {data['sunrise']}")
+    tagline = "simulation numérique — mécanique des fluides — thermique"
+    label = "" if dark else "ø 200"     # cote de dessin : diamètre du cercle extérieur
 
     mono_text = cartouche + coords + tagline + label + "0123456789"
     fonts = (font_face("Plex Sans SB", "IBMPlexSans-SemiBold.ttf", name, 600)
@@ -155,7 +139,7 @@ def render(mode: str, day: date, data: dict[str, str]) -> str:
         )
     label_x, anchor = (798, "end") if dark else (SUN_X, "middle")
     cote_label = (f'<text class="cote" x="{label_x}" y="{HORIZON + 50}" text-anchor="{anchor}" '
-                  f'style="{mono};font-size:16px" fill="{p["muted"]}">{label}</text>')
+                  f'style="{mono};font-size:16px" fill="{p["muted"]}">{label}</text>') if label else ""
 
     if dark:
         background = (
@@ -181,9 +165,11 @@ def render(mode: str, day: date, data: dict[str, str]) -> str:
         fill, star_svg = p["bg"], ""
         glow = f'<rect class="breathe" width="{W}" height="{HORIZON}" fill="url(#glow)"/>'
 
-    alt = ("Wilson Sevou, étudiant ingénieur à l'ESTIA. "
-           + (f"Ciel de fin de nuit à Bidart, aube nautique à {data['nautical']}."
-              if dark else f"Lever du soleil sur l'horizon de Bidart à {data['sunrise']}."))
+    # Seule présentation du profil (pas de titre en texte dans le README) : nom et devise ici.
+    alt = ("Wilson Sevou, étudiant ingénieur à l'ESTIA : simulation numérique, mécanique des fluides, "
+           "thermique. "
+           + ("Dessin technique d'un ciel étoilé de fin de nuit, le soleil encore sous l'horizon."
+              if dark else "Dessin technique d'un soleil levant sur l'horizon, coté comme une pièce."))
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t">
 <title id="t">{alt}</title>
@@ -218,13 +204,11 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "assets")
     args = ap.parse_args()
 
-    data = sun_data(args.date)
     args.out.mkdir(parents=True, exist_ok=True)
     for mode in PALETTES:
         path = args.out / f"banner-{mode}.svg"
-        path.write_text(render(mode, args.date, data), encoding="utf-8")
+        path.write_text(render(mode, args.date), encoding="utf-8")
         print(f"{path.relative_to(ROOT)}  {path.stat().st_size / 1024:.1f} Ko")
-    print(f"{args.date}  lever {data['sunrise']}  aube nautique {data['nautical']}")
 
 
 if __name__ == "__main__":

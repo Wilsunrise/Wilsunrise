@@ -1,11 +1,17 @@
 name: Profil quotidien
 
-# Bannière (données solaires) et cartes (agrégats GitHub), puis test anti-fuite.
-# Un seul commit du bot par jour, et seulement si une image ou les données ont changé.
+# Chaque nuit : la capsule (Euler 2D, avec le gros plan du choc) et l'aile (LBM) sont
+# calculées en parallèle, puis publiées.
+# - Les WebP du jour vont sur la branche live-assets, réécrite à chaque fois : un seul
+#   commit, sans historique. Ils n'alourdissent jamais main.
+# - Sur main, au plus un petit commit du bot par jour (run planifié) : bannière SVG,
+#   data/*.json, README (paramètre ?v=date des images, textes alternatifs, valeurs du jour).
+# Délai maximal : 30 min pour chaque calcul (en parallèle) + 10 min de publication = 40 min.
+# Les commits sont signés github-actions[bot] : ils ne comptent pas dans le graphe de Wilson.
 
 on:
   schedule:
-    - cron: "15 2 * * *"   # chaque nuit, avant l'aube à Bidart
+    - cron: "15 2 * * *"   # chaque nuit
   workflow_dispatch:
 
 permissions:
@@ -16,8 +22,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  profile:
+  reentry:
+    name: Capsule et gros plan (Euler 2D)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r generator/requirements.txt
+      - run: python generator/reentry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reentry
+          path: |
+            live/
+            data/reentry.json
+            data/shock.json
+          if-no-files-found: error
+          retention-days: 3
+
+  flow:
+    name: Aile (LBM D2Q9)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r generator/requirements.txt
+      - run: python generator/flow.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flow
+          path: |
+            live/
+            data/flow.json
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publication
+    needs: [reentry, flow]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,36 +77,36 @@ jobs:
           python-version: "3.12"
       - run: pip install -r generator/requirements.txt
 
-      # Cache sha -> lignes modifiées par langage (ni nom de dépôt ni message).
-      - uses: actions/cache@v4
-        with:
-          path: .cache
-          key: commit-langs-v2-${{ github.run_id }}
-          restore-keys: commit-langs-v2-
-
       - name: Bannière
         run: python generator/banner.py
 
-      - name: Collecte (agrégats seulement)
-        env:
-          GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
-          PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
-        run: python generator/fetch_github.py
+      - name: Images et données des calculs
+        uses: actions/download-artifact@v4
+        with:
+          path: .
+          merge-multiple: true
 
-      - name: Cartes
-        run: python generator/cards.py
-
-      - name: Ville
-        run: python generator/city.py
-
-      - name: Textes alternatifs du README (repris des <title> des SVG)
+      - name: README (textes alternatifs, date des images, valeurs du jour)
         run: python generator/readme_alt.py
 
-      - name: Test anti-fuite (avant tout commit)
+      - name: Test anti-fuite (avant toute publication)
         env:
           GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
           PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
         run: python tests/test_privacy.py
+
+      - name: WebP sur live-assets (branche réécrite, un seul commit)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          ls -l live
+          cd live
+          git init -q -b live-assets
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "images du $(TZ=Europe/Paris date +%F)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live-assets
 
       - name: Commit (bot) si quelque chose a changé
         run: |
