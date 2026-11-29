@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from astral import Observer
 from astral.sun import dawn, sunrise
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, font_face  # noqa: E402
+from common import ROOT, font_face, sheet_no  # noqa: E402
 
 # ESTIA, Bidart
 LAT, LON = 43.44, -1.55
@@ -103,7 +103,7 @@ def render(mode: str, day: date, data: dict[str, str]) -> str:
     p = PALETTES[mode]
     dark = mode == "dark"
 
-    cartouche = "WILSUNRISE / 01"
+    cartouche = f"WILSUNRISE / {sheet_no('banner')}"
     coords = f"BIDART · 43.44°N 1.55°W · {day:%d.%m.%Y}"
     name = "Wilson Sevou"
     subtitle = "Étudiant ingénieur · ESTIA"
