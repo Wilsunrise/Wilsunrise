@@ -181,7 +181,8 @@ def render(mode: str, day: date, data: dict[str, str]) -> str:
         fill, star_svg = p["bg"], ""
         glow = f'<rect class="breathe" width="{W}" height="{HORIZON}" fill="url(#glow)"/>'
 
-    alt = ("Wilson Sevou, étudiant ingénieur à l'ESTIA. "
+    # Seule présentation du profil (pas de titre en texte dans le README) : nom et devise ici.
+    alt = ("Wilson Sevou, étudiant ingénieur à l'ESTIA : mécatronique, IA, outils et logiciels. "
            + (f"Ciel de fin de nuit à Bidart, aube nautique à {data['nautical']}."
               if dark else f"Lever du soleil sur l'horizon de Bidart à {data['sunrise']}."))
 
