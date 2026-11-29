@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ASSETS, MONTHS_FR, PALETTE, ROOT, esc, fonts_for, fr_number, lang_color  # noqa: E402
+from common import ASSETS, MONTHS_FR, PALETTE, ROOT, esc, fonts_for, fr_number, lang_color, sheet_no  # noqa: E402
 
 DATA = ROOT / "data" / "github.json"
 W = 840
@@ -37,7 +37,6 @@ BASE_CSS = """
 """
 
 ANIM_WRAP = "@media (prefers-reduced-motion:no-preference){%s}"
-
 
 def css_vars(mode: str) -> str:
     return ".card{" + "".join(f"--{k}:{v};" for k, v in PALETTE[mode].items()) + "}"
@@ -86,7 +85,6 @@ NOW_ANIM = """
 @keyframes fade{from{opacity:0}to{opacity:1}}
 """
 
-
 def now_rows(recent: dict) -> list[dict]:
     """Langages à couleur fixe (lang_color), puis « Autres » regroupé en muted
     (DESIGN.md, règle des 3 couleurs)."""
@@ -103,7 +101,7 @@ def now_rows(recent: dict) -> list[dict]:
 def card_now(data: dict, mode: str) -> str:
     r = data["recent"]
     rows = now_rows(r)
-    cart = "WILSUNRISE / 02"
+    cart = f"WILSUNRISE / {sheet_no('card-now')}"
     meta = (f"{r['window_days']} JOURS · {short_date(r['from'])} → {short_date(r['to'], True)}"
             f" · {r['commits']} COMMITS")
     title = "En ce moment"
@@ -151,7 +149,7 @@ MONO_W = 0.6   # chasse de Plex Mono, en em
 COMMON_CSS = """
 .plot{position:relative;width:756px}
 .plot i,.plot b,.plot span{position:absolute;display:block}
-.legend{display:flex;gap:22px;align-items:center;font:13px/1 'Plex Mono',ui-monospace,monospace;color:var(--muted)}
+.legend{display:flex;gap:20px;align-items:center;font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--muted)}
 .legend span{display:flex;align-items:center;gap:7px;white-space:nowrap}
 .sw{display:inline-block;width:12px;height:12px;border-radius:2px}
 """
@@ -183,8 +181,8 @@ TL_CSS = """
 .empty{bottom:0;width:1px;height:7px;background:var(--muted)}
 .horizon{left:-42px;right:-42px;height:1.5px;background:var(--horizon)}
 .lead{width:1px;background:repeating-linear-gradient(to bottom,var(--line) 0 2px,transparent 2px 6px)}
-.note{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--ink);white-space:nowrap}
-.note em{font-style:normal;color:var(--muted)}
+.note{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--muted);white-space:nowrap}
+.note strong{font-weight:400;color:var(--ink)}
 .tick{width:1px;height:6px;background:var(--muted)}
 .year{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--muted);white-space:nowrap}
 .legend{margin-top:16px}
@@ -194,7 +192,6 @@ TL_ANIM = """
 .col b{animation:rise .8s cubic-bezier(.2,.7,.3,1) both}
 @keyframes rise{from{transform:translateY(100%)}to{transform:translateY(0)}}
 """
-
 
 def timeline_layout(months: list[dict]) -> tuple[list[tuple[float, float]], float]:
     """(x, largeur) de chaque mois : les mois vides restent visibles mais compacts."""
@@ -252,7 +249,7 @@ def card_timeline(data: dict, mode: str) -> str:
     ranked = sorted(weight, key=lambda k: (-weight[k], k))
     peak = max((m["commits"] for m in months), default=1) or 1
 
-    cart = "WILSUNRISE / 03"
+    cart = f"WILSUNRISE / {sheet_no('card-timeline')}"
     meta = (f"{month_label(months[0]['month'])} → {month_label(months[-1]['month'])} · "
             f"{len(months)} MOIS · {total} COMMITS").upper()
     title = "Périodes"
@@ -283,18 +280,16 @@ def card_timeline(data: dict, mode: str) -> str:
                         f'height:{bar_top - 4 - lead_top}px"></i>')
         month_txt, lang_txt = n["text"].split(" · ")
         html.append(f'<span class="note" style="left:{n["left"]:.1f}px;top:{top}px">'
-                    f'{esc(month_txt)} <em>·</em> {esc(lang_txt)}</span>')
+                    f'{esc(month_txt)} · <strong>{esc(lang_txt)}</strong></span>')
 
     # colonnes
-    k = 0
-    for m, (x, w) in zip(months, layout):
+    for k, (m, (x, w)) in enumerate(zip(months, layout)):
         if m["commits"]:
             h = max(3, round(TL_BARS * m["commits"] / peak))
             html.append(f'<i class="col" style="left:{x:.1f}px;width:{w:.1f}px;height:{h}px;top:{base - h}px">'
                         f'<b style="background:var(--{lang_color(m["dominant"])});animation-delay:{0.9 * k / max(1, len(months) - 1):.2f}s"></b></i>')
         else:
             html.append(f'<i class="empty" style="left:{x + w / 2 - 0.5:.1f}px;top:{base - 7}px"></i>')
-        k += 1
     html.append(f'<i class="horizon" style="top:{base}px"></i>')
 
     # années, sous l'horizon
@@ -319,12 +314,12 @@ def card_timeline(data: dict, mode: str) -> str:
     if others:
         label = others[0] if len(others) == 1 else "Autres"
         legend.append(f'<span><i class="sw" style="background:var(--muted)"></i>{esc(label)}</span>')
-    legend.append(f'<span>barre la plus haute : {peak}</span>')
+    legend.append(f'<span>barre max : {peak}</span>')
     legend.append('<span><i class="sw" style="width:1px;height:7px;background:var(--muted);border-radius:0"></i>'
-                  "mois sans commit</span>")
+                  "mois vide</span>")
     html.append('<div class="legend">' + "".join(legend) + "</div>")
 
-    height = HEAD_H + 20 + plot_h + 16 + 13 + FOOT_H + 8
+    height = HEAD_H + 20 + plot_h + 16 + 16 + FOOT_H + 8
     busiest = max(months, key=lambda m: m["commits"])
     alt = (f"Périodes : {total} commits répartis sur {len(months)} mois depuis "
            f"{month_label(months[0]['month'])}, dont "
@@ -332,7 +327,7 @@ def card_timeline(data: dict, mode: str) -> str:
            f"{month_label(busiest['month'])}, {busiest['commits']} commits, surtout en {busiest['dominant']}. "
            + "Périodes : " + " ; ".join(it["text"] for it in sorted(items, key=lambda it: it["start"])) + ".")
     mono_text = (cart + meta + "".join(n["text"] for n in notes) + "".join(m["month"][:4] for m in months)
-                 + "".join(ranked) + f"Autres barre la plus haute : {peak} mois sans commit")
+                 + "".join(ranked) + f"Autres barre max : {peak} mois vide")
     fonts = fonts_for(sans_sb=title, sans=sub, mono=mono_text)
     horizon = "ink" if mode == "light" else "sun"
     css = (css_vars(mode) + f".card{{--horizon:var(--{horizon})}}" + BASE_CSS + COMMON_CSS + TL_CSS
@@ -354,6 +349,7 @@ RH_CSS = """
 .plot{margin-top:24px}
 .day{left:0;width:50px;font:16px/20px 'Plex Mono',ui-monospace,monospace;color:var(--muted)}
 .cell{height:20px;border-radius:2px;background:var(--sun)}
+.cell i,.sw i{position:absolute;inset:0;border:1px solid var(--sun);border-radius:2px}
 .zero{height:20px;border-radius:2px;border:1px solid var(--line);background:transparent}
 .tot{font:16px/20px 'Plex Mono',ui-monospace,monospace;color:var(--ink);text-align:right;width:44px}
 .hour{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--muted);transform:translateX(-50%);white-space:nowrap}
@@ -361,7 +357,7 @@ RH_CSS = """
 .horizon{left:-42px;right:-42px;height:1.5px;background:var(--horizon)}
 .sunmark{width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;
   border-bottom:7px solid var(--sun);transform:translateX(-5px)}
-.sunlbl{font:13px/1 'Plex Mono',ui-monospace,monospace;color:var(--sun_text);white-space:nowrap}
+.sunlbl{font:16px/1 'Plex Mono',ui-monospace,monospace;color:var(--sun_text);white-space:nowrap}
 .legend{margin-top:14px}
 """
 
@@ -369,7 +365,6 @@ RH_ANIM = """
 .cell{animation:fade .5s ease-out both}
 @keyframes fade{from{opacity:0}}
 """
-
 
 def level(v: int, peak: int) -> float:
     if not v:
@@ -399,11 +394,18 @@ def card_rhythm(data: dict, mode: str) -> str:
     peak = max((v for row in matrix for v in row), default=1) or 1
     rise, sset = sun_times(date.fromisoformat(data["as_of"]))
 
-    cart = "WILSUNRISE / 04"
-    meta = f"HEURE DE PARIS · {total} COMMITS"
+    cart = f"WILSUNRISE / {sheet_no('card-rhythm')}"
+    meta = f"HEURE DE PARIS · SOLEIL À BIDART · {total} COMMITS"
     title = "Rythme"
     first = month_label(data["first_commit_month"])
     sub = f"Mes commits par jour de la semaine et par heure, depuis {first}."
+
+    def tint(lv: float) -> str:
+        """Teinte opaque : `sun` mélangé au fond (au lieu d'une opacité, pour garder
+        un liseré `sun` plein autour de chaque case, même la plus claire)."""
+        fg, bg = PALETTE[mode]["sun"], PALETTE[mode]["bg"]
+        ch = [round(lv * int(fg[i:i + 2], 16) + (1 - lv) * int(bg[i:i + 2], 16)) for i in (1, 3, 5)]
+        return "#" + "".join(f"{v:02X}" for v in ch)
 
     cell_w = (CW - RH_LABEL_W - RH_TOTAL_W - 23 * RH_COL_GAP) / 24
     gx = RH_LABEL_W
@@ -423,7 +425,7 @@ def card_rhythm(data: dict, mode: str) -> str:
             lv = level(matrix[d][h], peak)
             if lv:
                 html.append(f'<i class="cell" style="left:{x:.1f}px;top:{y}px;width:{cell_w:.1f}px;'
-                            f'opacity:{lv};animation-delay:{0.04 * h + 0.02 * d:.2f}s"></i>')
+                            f'background:{tint(lv)};animation-delay:{0.04 * h + 0.02 * d:.2f}s"><i></i></i>')
             else:
                 html.append(f'<i class="zero" style="left:{x:.1f}px;top:{y}px;width:{cell_w:.1f}px"></i>')
         html.append(f'<span class="tot" style="left:{CW - 44}px;top:{y}px">{rh["by_weekday"][d]}</span>')
@@ -437,27 +439,27 @@ def card_rhythm(data: dict, mode: str) -> str:
         hh, mm = t.split(":")
         return int(hh) + int(mm) / 60
 
-    y_sun = base + 36
+    y_sun = base + 34
     for t, lbl in ((rise, f"lever {rise}"), (sset, f"coucher {sset}")):
         x = hx(minutes(t))
         html.append(f'<i class="sunmark" style="left:{x:.1f}px;top:{y_sun}px"></i>')
-        html.append(f'<span class="sunlbl" style="left:{x + 9:.1f}px;top:{y_sun - 2}px">{lbl}</span>')
+        html.append(f'<span class="sunlbl" style="left:{x + 9:.1f}px;top:{y_sun - 4}px">{lbl}</span>')
     html.append("</div>")
 
     legend = ['<span>moins</span>']
     legend.append('<span>' + "".join(
-        f'<i class="sw" style="background:var(--sun);opacity:{lv}"></i>' for lv in LEVELS) + "</span>")
+        f'<i class="sw" style="position:relative;background:{tint(lv)}"><i></i></i>' for lv in LEVELS) + "</span>")
     legend.append(f"<span>plus · case pleine : {peak} commits</span>")
-    legend.append(f"<span>soleil à Bidart le {short_date(data['as_of'], True)}</span>")
+    legend.append(f"<span>soleil du {short_date(data['as_of'], True)}</span>")
     html.append('<div class="legend">' + "".join(legend) + "</div>")
 
-    height = HEAD_H + 24 + plot_h + 14 + 13 + FOOT_H + 8
+    height = HEAD_H + 24 + plot_h + 14 + 16 + FOOT_H + 8
     busiest_day = max(range(7), key=lambda d: rh["by_weekday"][d])
     alt = (f"Rythme, heure de Paris : grille des jours et des heures de mes {total} commits depuis {first}. "
            f"Jour le plus actif : {DAYS_FR[busiest_day]} ({rh['by_weekday'][busiest_day]} commits).")
     mono_text = (cart + meta + "".join(rh["weekdays"]) + " h" + f"lever {rise}coucher {sset}"
                  + f"moinsplus · case pleine : {peak} commits"
-                 + f"soleil à Bidart le {short_date(data['as_of'], True)}")
+                 + f"soleil du {short_date(data['as_of'], True)}")
     fonts = fonts_for(sans_sb=title, sans=sub, mono=mono_text)
     horizon = "ink" if mode == "light" else "sun"
     css = (css_vars(mode) + f".card{{--horizon:var(--{horizon})}}" + BASE_CSS + COMMON_CSS + RH_CSS

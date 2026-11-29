@@ -49,6 +49,9 @@ jobs:
       - name: Ville
         run: python generator/city.py
 
+      - name: Textes alternatifs du README (repris des <title> des SVG)
+        run: python generator/readme_alt.py
+
       - name: Test anti-fuite (avant tout commit)
         env:
           GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
@@ -64,7 +67,7 @@ jobs:
              [ -n "$(TZ=Europe/Paris git log -1 --format=%H --author='github-actions\[bot\]' --since=midnight)" ]; then
             echo "déjà un commit du bot aujourd'hui"; exit 0
           fi
-          git add assets/ data/
+          git add assets/ data/ README.md
           git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
           git commit -m "chore(profil): données du jour"
           git push

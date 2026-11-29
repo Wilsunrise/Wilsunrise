@@ -24,7 +24,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ASSETS, MONTHS_FR, PALETTE, ROOT, esc, fonts_for  # noqa: E402
+from common import ASSETS, MONTHS_FR, PALETTE, ROOT, esc, fonts_for, sheet_no  # noqa: E402
 
 DATA = ROOT / "data" / "github.json"
 W, H = 840, 360
@@ -101,7 +101,7 @@ def render(data: dict, mode: str) -> str:
     peak = max((w["count"] for w in weeks), default=0) or 1
     pos = lots(len(weeks))
 
-    cart = "WILSUNRISE / 06"
+    cart = f"WILSUNRISE / {sheet_no('city')}"
     meta = f"{len(weeks)} SEMAINES · {total} CONTRIBUTIONS"
     title = "La ville"
     sub = "Un bâtiment par semaine, haut comme mes contributions. En pointillés, les semaines vides."
