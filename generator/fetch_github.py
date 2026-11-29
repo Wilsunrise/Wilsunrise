@@ -21,7 +21,8 @@ de lignes modifiées par langage (avant pondération), pour ne pas redemander le
 commits déjà vus. Il ne contient ni nom de
 dépôt ni message. Il n'est pas versionné ; en CI il est conservé par actions/cache.
 
-Sortie : data/github.json, qui ne contient QUE langages, mois, heures et nombres.
+Sortie : data/github.json, qui ne contient QUE langages, mois, heures et nombres
+(dont les contributions par semaine du calendrier public, pour la ville).
 Aucun nom de dépôt, aucune description, aucun message de commit n'est écrit ni affiché
 (les journaux d'Actions d'un dépôt public sont publics).
 
@@ -107,6 +108,16 @@ def gql(token: str, query: str, **variables) -> dict:
 
 
 Q_VIEWER = "{ viewer { id contributionsCollection { contributionYears } } }"
+
+# Calendrier public de contributions (12 derniers mois), pour la ville (carte 06).
+Q_CALENDAR = """{ viewer { contributionsCollection { contributionCalendar {
+  weeks { firstDay contributionDays { contributionCount } } } } } }"""
+
+
+def calendar_weeks(token: str) -> list[dict]:
+    weeks = gql(token, Q_CALENDAR)["viewer"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+    return [{"start": w["firstDay"], "count": sum(d["contributionCount"] for d in w["contributionDays"])}
+            for w in weeks]
 
 Q_YEAR = """
 query($from: DateTime!, $to: DateTime!) {
@@ -316,6 +327,7 @@ def main() -> None:
     CACHE.write_text(json.dumps(cache, sort_keys=True, separators=(",", ":")), encoding="utf-8")
 
     data = aggregate(commits, args.today)
+    data["calendar_weeks"] = calendar_weeks(token)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     # Journal sans aucun nom de dépôt.

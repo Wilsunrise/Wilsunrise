@@ -26,6 +26,12 @@
   <img src="assets/card-rhythm-light.svg" width="100%" alt="Rythme, heure de Paris : grille des jours et des heures de mes 177 commits depuis déc. 2023. Jour le plus actif : dimanche (52 commits).">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/city-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/city-light.svg">
+  <img src="assets/city-light.svg" width="100%" alt="La ville : un bâtiment par semaine sur 53 semaines, 118 contributions, 4 semaines actives ; les 49 autres sont des parcelles vides en pointillés. Semaine la plus haute : 91 contributions, semaine du 22.11.2026.">
+</picture>
+
 <sub>Cartes régénérées chaque nuit à partir de mes commits (dépôts privés compris, en agrégats seulement : langages, mois, heures).</sub>
 
 [LinkedIn](https://www.linkedin.com/in/wilson-s-7aba1a295/)

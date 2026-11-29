@@ -46,6 +46,9 @@ jobs:
       - name: Cartes
         run: python generator/cards.py
 
+      - name: Ville
+        run: python generator/city.py
+
       - name: Textes alternatifs du README (repris des <title> des SVG)
         run: python generator/readme_alt.py
 
