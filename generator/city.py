@@ -6,7 +6,8 @@ public) et écrit assets/city-{light,dark}.svg.
 Dessin isométrique (losanges 2:1) en SVG pur, sans foreignObject ni animation :
 - les semaines sont alignées de gauche à droite, en quinconce sur deux rangs ;
 - la hauteur d'un bâtiment est proportionnelle aux contributions de la semaine ;
-  une semaine sans contribution reste une parcelle vide (losange au sol) ;
+  une semaine sans contribution est une parcelle réservée : empreinte de fondation
+  en pointillés, en retrait du losange, avec un repère d'axe au centre (plan coté) ;
 - jour : toits en `sun`, ombres longues portées vers la gauche (aplat d'encre léger) ;
 - nuit : volumes sombres, fenêtres allumées en `star` (positions fixes, graine),
   étoiles dans le ciel, horizon en `sun`.
@@ -30,6 +31,7 @@ W, H = 840, 360
 X0, X1 = 42, 798           # zone utile
 GROUND = 300               # ligne de sol du rang avant (horizon)
 MAX_H = 150                # hauteur du plus haut bâtiment
+FOOT = 0.80                # empreinte d'une parcelle vide, en proportion du losange
 SHADOW = 1.2               # longueur de l'ombre = hauteur × SHADOW (jour), vers la gauche :
                            # le soleil de la bannière se lève à droite
 
@@ -59,6 +61,8 @@ def box(cx: float, gy: float, hw: float, h: float) -> dict[str, str]:
         "right": pts(bottom, right, up(right), up(bottom)),
         "roof": pts(up(left), up(top), up(right), up(bottom)),
         "lot": pts(left, top, right, bottom),
+        "footprint": pts(*[(cx + (x - cx) * FOOT, gy + (y - gy) * FOOT)
+                           for x, y in (left, top, right, bottom)]),
         "shadow": pts(top, left, bottom, (bottom[0] - h * SHADOW, bottom[1] - h * SHADOW * 0.06),
                       (left[0] - h * SHADOW, left[1] - h * SHADOW * 0.06),
                       (top[0] - h * SHADOW, top[1] - h * SHADOW * 0.06)),
@@ -100,7 +104,7 @@ def render(data: dict, mode: str) -> str:
     cart = "WILSUNRISE / 06"
     meta = f"{len(weeks)} SEMAINES · {total} CONTRIBUTIONS"
     title = "La ville"
-    sub = "Un bâtiment par semaine sur un an ; sa hauteur suit mes contributions."
+    sub = "Un bâtiment par semaine, haut comme mes contributions. En pointillés, les semaines vides."
 
     s: list[str] = []
     # ciel de nuit : étoiles au-dessus des bâtiments, hors du texte
@@ -113,9 +117,18 @@ def render(data: dict, mode: str) -> str:
     for i, (w, (cx, gy, hw)) in enumerate(zip(weeks, pos)):
         h = 0 if not w["count"] else max(4, MAX_H * w["count"] / peak)
         items.append((i, w, cx, gy, hw, h))
+    # parcelles vides : empreinte en pointillés + repère d'axe ; trait `muted` atténué,
+    # plus présent que `line` (trop pâle la nuit) mais en retrait des bâtiments
+    foot = c["muted"]
     for i, w, cx, gy, hw, h in items:
         b = box(cx, gy, hw, h)
-        s.append(f'<polygon points="{b["lot"]}" fill="none" stroke="{c["line"]}" stroke-width="1"/>')
+        if h:
+            s.append(f'<polygon points="{b["lot"]}" fill="none" stroke="{c["line"]}" stroke-width="1"/>')
+            continue
+        a = 1.5  # repère d'axe : petite croix au centre de la parcelle
+        s.append(f'<g stroke="{foot}" stroke-width="1" fill="none" opacity=".8">'
+                 f'<polygon points="{b["footprint"]}" stroke-dasharray="3 2" stroke-linejoin="round"/>'
+                 f'<path d="M{cx - a:.1f} {gy:.1f}H{cx + a:.1f}M{cx:.1f} {gy - a:.1f}V{gy + a:.1f}"/></g>')
     if not night:
         for i, w, cx, gy, hw, h in items:
             if h:
@@ -182,7 +195,7 @@ def render(data: dict, mode: str) -> str:
            ".sub{font:18px 'Plex Sans',system-ui,sans-serif}")
     active = sum(1 for w in weeks if w["count"])
     alt = (f"La ville : un bâtiment par semaine sur {len(weeks)} semaines, {total} contributions, "
-           f"{active} semaines actives. Semaine la plus haute : {best[1]['count']} contributions, "
+           f"{active} semaines actives ; les {len(weeks) - active} autres sont des parcelles vides en pointillés. Semaine la plus haute : {best[1]['count']} contributions, "
            f"semaine du {date.fromisoformat(best[1]['start']):%d.%m.%Y}.")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
             f'role="img" aria-labelledby="t">\n<title id="t">{esc(alt)}</title>\n<style>{css}</style>\n'
