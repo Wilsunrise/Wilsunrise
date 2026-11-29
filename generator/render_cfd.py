@@ -4,8 +4,8 @@ Même principe que render3d.py (branche test/3d-render) : pas de temps réel, ch
 calculée à un instant fixe u ∈ [0, 1) de la boucle, la page three.js rend dans Chromium headless
 (Playwright) avec un suréchantillonnage ×2, puis l'image est réduite et encodée en WebP.
 
-Boucle raccord exacte : la caméra fait un aller-retour (cosinus) et les impulsions lumineuses
-avancent d'un nombre entier de motifs par boucle : l'image n est l'image 0.
+Boucle raccord exacte : la caméra fait un aller-retour (cosinus, orbite de 2 × camSwing degrés) et
+les comètes avancent d'un nombre entier de périodes par boucle : l'image n est l'image 0.
 
 Une seule version (fond noir), valable en clair comme en sombre.
 
@@ -32,16 +32,19 @@ HOST = "http://cfd.local/"
 
 # Réglages de la scène (unités : mètres, degrés). Modifiables par --set pour les essais.
 LOOK = {
-    "bg": "#020306", "glow": "#17202f", "glowX": 1.0, "glowY": 0.55, "floor": "#24314a", "floorRadius": 3.0,
-    "shadow": 0.85,
-    "carColor": "#12161e", "cpTint": 0.08, "metal": 0.6, "rough": 0.2, "crease": 40,
-    "env": 1.0, "envCar": 1.0, "stripTop": 1.4, "stripSide": 1.2, "stripLow": 1.6, "key": 0.0, "rim": 0.0,
-    "exposure": 1.05,
-    "every": 1, "nearCar": 0.13, "sideCut": 0.45, "lineWidth": 0.9, "lineOpacity": 0.7, "additive": False,
-    "lineBase": 0.62, "vMin": 0.3, "vMax": 1.4,
-    "pulseSpacing": 4.0, "pulseWidth": 0.05, "pulseCycles": 2, "pulseGain": 1.6, "pulseWhite": 0.3, "pulseEvery": 3,
-    "bloom": 0.45, "bloomRadius": 0.3, "bloomThreshold": 0.92,
-    "fov": 28, "camAz": 215, "camSwing": 10, "camEl": 15, "camDist": 7.4, "target": [1.55, 0.2, 0.0],
+    "bg": "#03050a", "glow": "#0f1626", "glowX": 1.0, "glowY": 0.55, "floor": "#2a3854", "floorRadius": 3.4,
+    "ground": -0.3176, "shadow": 0.8, "reflection": 0.38,
+    "carColor": "#1c222c", "cpStops": [[0.12, "#b8a04a"], [0.35, "#e2b734"], [0.65, "#e87a2a"], [0.95, "#e0461e"]], "cpCold": "#2f6bff",
+    "cpTint": 0.72, "cpFrom": 0.08, "cpFade": 0.2, "cpTintCold": 0.2, "cpGlow": 0.32,
+    "metal": 0.6, "rough": 0.22, "crease": 40,
+    "rimColor": "#bcd4ff", "rimGain": 0.5, "rimPow": 4.0,
+    "env": 1.0, "envCar": 1.0, "envBlur": 0.045, "stripTop": 1.0, "stripSide": 1.0, "stripLow": 1.3, "key": 0.0, "rim": 0.0,
+    "exposure": 0.95,
+    "every": 1, "nearCar": 0.18, "sideCut": 0.45, "lineWidth": 0.7, "lineOpacity": 0.6, "lineBase": 0.25,
+    "pKnots": [0.02, 0.15, 0.4, 0.65, 0.88, 0.99],
+    "cometSpacing": 2.4, "cometCycles": 3, "cometTail": 0.12, "cometWidth": 1.5, "cometGain": 2.4, "cometWhite": 0.2,
+    "bloom": 0.4, "bloomRadius": 0.3, "bloomThreshold": 0.9,
+    "fov": 28, "camAz": 226, "camSwing": 18, "camEl": 10, "fill": 0.68, "target": [1.6, 0.12, 0.0],
 }
 
 
@@ -73,7 +76,9 @@ def render(data: Path, look: dict, times: list[float], width: int, height: int, 
         page.goto(HOST + "scene.html")
         page.wait_for_function("window.ready === true")
         info = page.evaluate("o => window.setup(o)", opts)
-        print(f"  scène : {info['kept']}/{info['total']} lignes gardées, {info['lines']} segments, {info['verts']} sommets ; WebGL :",
+        print(f"  scène : {info['kept']}/{info['total']} lignes gardées, {info['lines']} segments, {info['verts']} sommets ; "
+              f"vitesses aux percentiles {look['pKnots']} = {[round(x, 3) for x in info['q']]} ; "
+              f"distance {info['dist']:.2f} m, largeur {[round(x, 2) for x in info['fill']]} ; WebGL :",
               page.evaluate("""() => { const g = document.createElement('canvas').getContext('webgl2');
                 const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; }"""))
         for k, u in enumerate(times):
@@ -95,11 +100,11 @@ def main() -> None:
     ap.add_argument("--data", type=Path, required=True, help="dossier de cfd.json, cfd-car.bin, cfd-lines.bin")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--seconds", type=float, default=6)
-    ap.add_argument("--fps", type=int, default=20)
+    ap.add_argument("--fps", type=int, default=15)   # 90 images : qualité 40 sous 5 Mo
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=600)
     ap.add_argument("--scale", type=int, default=2)
-    ap.add_argument("--quality", type=int, default=45)
+    ap.add_argument("--quality", type=int, default=42)
     ap.add_argument("--still", type=float, nargs="*", help="images fixes à ces instants u (essai), pas de WebP")
     ap.add_argument("--set", nargs="*", default=[], help="réglages : clé=valeur (JSON)")
     ap.add_argument("--summary", type=Path, help="écrit aussi le résumé du README (data/cfd.json)")
@@ -119,7 +124,7 @@ def main() -> None:
     ims = render(args.data, look, [k / n for k in range(n)], args.width, args.height, args.scale)
     t_render = time.perf_counter() - t0
     path = args.out / "cfd-car.webp"
-    for q in (args.quality, 40, 35, 30):
+    for q in (args.quality, 40, 37, 34, 30):
         ims[0].save(path, save_all=True, append_images=ims[1:], duration=durations(n, args.fps), loop=0,
                     quality=q, method=4)
         if path.stat().st_size <= 4.9e6:
@@ -155,8 +160,9 @@ def write_summary(meta: dict, path: Path) -> None:
         "loop_seconds": meta["render"]["seconds"], "fps": meta["render"]["fps"],
     }
     s["alt"] = (f"Calcul OpenFOAM de l'écoulement autour d'une voiture DrivAer à 100 km/h : lignes de courant "
-                f"colorées par la vitesse, du bleu (air ralenti) au rouge (air accéléré), autour d'une carrosserie "
-                f"noire vue de trois quarts ; Cx calculé {fr(cx, 3)}.")
+                f"colorées par la vitesse, du bleu (air ralenti, sillage) au rouge (air accéléré), parcourues de traînées "
+                f"lumineuses qui filent à la vitesse locale de l'air ; carrosserie graphite, rouge-orangé à l'avant où "
+                f"l'air la frappe, vue en orbite lente ; Cx calculé {fr(cx, 3)}.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{path} : Cx {fr(cx, 3)}")
