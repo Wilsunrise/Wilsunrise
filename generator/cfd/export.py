@@ -163,13 +163,13 @@ def main() -> None:
     last = {}
     for p in vtks:                                   # …/<fonction>/<instant>/<fichier>
         last[p.parent.parent] = p
-    tracks = []
-    for p in last.values():
+    tracks, names = [], sorted(d.name for d in last)
+    for d, p in sorted(last.items()):
         reader = read_vtp_lines if p.suffix == ".vtp" else read_vtk_lines
         pts, lines, Uv = reader(p)
-        tracks += [(pts[idx], Uv[idx]) for idx in lines if len(idx) > 1]
-    out_p, out_s, offsets = [], [], [0]
-    for p, u in tracks:
+        tracks += [(pts[idx], Uv[idx], names.index(d.name)) for idx in lines if len(idx) > 1]
+    out_p, out_s, offsets, family = [], [], [0], []
+    for p, u, fam in tracks:
         if (np.diff(p, axis=0) * u[1:]).sum() < 0:   # ligne suivie vers l'amont : on la remet dans le sens de l'air
             p, u = p[::-1], u[::-1]
         s = np.linalg.norm(u, axis=1) / U
@@ -185,6 +185,7 @@ def main() -> None:
                 continue
             out_p.append(p * [1, mirror, 1]); out_s.append(s)
             offsets.append(offsets[-1] + len(p))
+            family.append(fam)
     P = np.concatenate(out_p).astype(np.float32)
     S = np.concatenate(out_s).astype(np.float16)
 
@@ -205,7 +206,8 @@ def main() -> None:
     cells_txt = (args.case / "mesh_cells.txt").read_text() if (args.case / "mesh_cells.txt").exists() else ""
     m = re.search(r"cells:\s*(\d+)", cells_txt)
     meta = {
-        "lines": {"count": len(offsets) - 1, "points": int(len(P)), "offsets": offsets, "step_m": args.step},
+        "lines": {"count": len(offsets) - 1, "points": int(len(P)), "offsets": offsets, "step_m": args.step,
+                  "families": names, "family": family},
         "body": {"vertices": int(len(v)), "faces": int(len(f))},
         "coeffs": coeffs, "cells_half_model": int(m.group(1)) if m else None,
         "case": case_info, "run": run,

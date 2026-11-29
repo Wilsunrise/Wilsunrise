@@ -1,15 +1,17 @@
-"""Prépare le cas OpenFOAM de l'avion (NASA Common Research Model, configuration aile-fuselage).
+"""Prépare le cas OpenFOAM de l'avion (NASA Common Research Model, aile, fuselage et empennage horizontal).
 
 Lancé dans le workflow `profile.yml` (tâche « avion »), pas en local : le calcul est trop lourd.
 
-1. Télécharge la géométrie : IGES du CRM aile-fuselage, 4ᵉ Drag Prediction Workshop
-   (DPW4_wb_no_tail_v03), demi-avion y ≥ 0, en pouces, publié par la NASA.
+1. Télécharge la géométrie : IGES du CRM aile-fuselage-empennage (empennage horizontal calé à 0°),
+   4ᵉ Drag Prediction Workshop (DPW4_wbt_ih+0_v03), demi-avion y ≥ 0, en pouces, publié par la NASA.
+   Le CRM n'a ni dérive ni moteurs dans cette configuration : rien n'est ajouté.
 2. Maille ses surfaces avec gmsh (OpenCASCADE, faces cousues à 1 mm), passe en mètres, cabre
    l'avion de ALPHA autour du point de référence des moments : l'air arrive selon +x, la portance
    est selon +z et la traînée selon +x, sans tourner le domaine.
 3. Écrit le cas : demi-modèle (plan de symétrie y = 0), vol libre à vitesse de décollage, simpleFoam
    k-ω SST avec lois de paroi, snappyHexMesh raffiné sur l'aile, en bout d'aile et dans le sillage
-   du tourbillon, lignes de courant semées pour le tourbillon de bout d'aile et l'extrados.
+   du tourbillon, lignes de courant semées pour le tourbillon de bout d'aile, l'extrados et le
+   fuselage, suivies dans les deux sens : elles partent de l'entrée du domaine et filent loin derrière.
 
 Usage : python generator/cfd/plane.py <dossier du cas> [--quick] [--iges fichier] [--meta dossier]
 """
@@ -30,7 +32,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare import decimate, foam, vec, write_stl  # noqa: E402
 
-IGES_URL = "https://www.nasa.gov/wp-content/uploads/2013/03/DPW4_wb_no_tail_v03.igs_1.gz"
+IGES_URL = "https://www.nasa.gov/wp-content/uploads/2013/03/DPW4_wbt_ihp0_v03.igs_.gz"
 INCH = 0.0254
 # Références du CRM (DPW4), avion complet : S_ref = 594 720 in², c_ref = 275,8 in,
 # point de référence des moments (1325,9 ; 0 ; 177,95) in.
@@ -40,7 +42,7 @@ MRC = np.array([1325.9, 0.0, 177.95]) * INCH
 ALPHA = 8.0                           # incidence (degrés)
 U_INF = 80.0                          # m/s, vitesse de décollage (288 km/h)
 NU = 1.5e-5                           # air, m²/s
-GEOMETRY = "NASA Common Research Model, aile-fuselage (DPW4_wb_no_tail_v03), NASA"
+GEOMETRY = "NASA Common Research Model, aile-fuselage-empennage (DPW4_wbt_ih+0_v03), NASA"
 
 
 # --------------------------------------------------------------------------- géométrie
@@ -99,7 +101,12 @@ def landmarks(v: np.ndarray) -> dict:
         if len(s):
             p = s[s[:, 0].argmin()]
             stations.append([float(p[0]), float(y), float(p[2])])
-    return {"semispan": ymax, "tip_le": le.tolist(), "tip_te": te.tolist(), "le_stations": stations}
+    x0 = float(v[:, 0].min()) + 10.0                    # fuselage avant, 10 m derrière le nez
+    s = v[np.abs(v[:, 0] - x0) < 0.2]
+    fus = [x0, float(s[:, 1].max()), float(s[:, 2].min()), float(s[:, 2].max())]   # x, demi-largeur, z bas, z haut
+    tail = v[(v[:, 0] > 54.0) & (v[:, 1] > 3.2)]           # empennage horizontal, hors du fuselage
+    return {"semispan": ymax, "tip_le": le.tolist(), "tip_te": te.tolist(), "le_stations": stations,
+            "fuselage": fus, "tail": [tail.min(0).tolist(), tail.max(0).tolist()]}
 
 
 # --------------------------------------------------------------------------- cas
@@ -160,27 +167,28 @@ boundaryField
     }
 
 
-def seeds(lm: dict, bb: np.ndarray) -> tuple[list, list]:
+def seeds(lm: dict) -> dict[str, list]:
     """Graines des lignes de courant (demi-envergure, y ≥ 0 ; le miroir est fait à l'export).
 
-    - tourbillon : grille en amont du bout d'aile, surtout sous l'aile (l'air de l'intrados
-      contourne le bout et s'enroule) ;
-    - cœur du tourbillon : anneaux juste derrière le bout d'aile, suivis dans les deux sens ;
-    - extrados : deux graines juste au-dessus du bord d'attaque, à chaque station d'envergure ;
-    - fuselage : quelques graines devant le nez.
+    Toutes sont suivies dans les deux sens : chaque ligne part de l'entrée du domaine, passe par sa
+    graine et file jusqu'à la sortie.
+    - Surf : extrados (une graine juste au-dessus du bord d'attaque, à chaque station d'envergure) et
+      fuselage (cinq graines autour du fuselage avant, de dessus à dessous) ;
+    - Tip : grille juste devant le bout d'aile, surtout sous l'aile (l'air de l'intrados contourne le
+      bout et s'enroule) ;
+    - Core : anneaux autour du cœur estimé du tourbillon, 2 m derrière le bout d'aile.
     """
     b, le, te = lm["semispan"], np.array(lm["tip_le"]), np.array(lm["tip_te"])
-    fwd = [(le[0] - 3.0, y, z) for z in np.linspace(le[2] - 1.2, le[2] + 0.2, 8)
-           for y in np.linspace(b - 2.0, b + 0.6, 10)]
-    for x, y, z in lm["le_stations"]:
-        fwd += [(x - 1.5, y, z + 0.25), (x - 1.5, y, z + 0.6)]
-    (xmin, _, zmin), (_, _, zmax) = bb
-    zn = 0.5 * (zmin + zmax)
-    fwd += [(xmin - 5.0, y, zn + dz) for y in (0.6, 1.8, 3.0) for dz in (-3.0, 0.0, 3.0)]
+    surf = [(x - 1.0, y, z + 0.25) for x, y, z in lm["le_stations"][::2]]
+    x0, ry, zlo, zhi = lm["fuselage"]
+    zc, rz = 0.5 * (zlo + zhi), 0.5 * (zhi - zlo)
+    surf += [(x0, (ry + 0.3) * math.sin(a), zc + (rz + 0.3) * math.cos(a)) for a in np.radians([15, 55, 90, 125, 165])]
+    tip = [(le[0] - 1.0, y, z) for z in np.linspace(le[2] - 1.0, le[2] + 0.1, 6)
+           for y in np.linspace(b - 2.0, b + 0.4, 8)]
     c = te + [2.0, -0.4, 0.3]
     core = [(c[0], c[1] + r * math.cos(t), c[2] + r * math.sin(t))
             for r in (0.15, 0.3, 0.5, 0.8, 1.2) for t in np.linspace(0, 2 * math.pi, 10, endpoint=False)]
-    return fwd, core
+    return {"streamLinesSurf": surf, "streamLinesTip": tip, "streamLinesCore": core}
 
 
 def streamline_fn(name: str, pts: list, direction: str) -> str:
@@ -222,14 +230,15 @@ def write_case(case: Path, bb: np.ndarray, lm: dict, end_iter: int) -> dict:
         ("far", 2, (xmin - 15, 0, zmin - 15), (xmax + 75, b + 18, zmax + 15)),
         ("near", 3, (xmin - 3, 0, zmin - 4), (xmax + 45, b + 4, zmax + 6)),
         ("wing", 4, (le[0] - 22, 0, min(zmin, te[2]) - 1.5), (te[0] + 3, b + 1.5, zmax + 1.5)),
-        ("wake", 4, (le[0] - 1, b - 6, te[2] - 4.5), (xmax + 30, b + 2.5, te[2] + 4.0)),
+        ("wake", 4, (le[0] - 1, b - 6, te[2] - 4.5), (xmax + 45, b + 2.5, te[2] + 4.0)),
+        ("tail", 4, tuple(np.array(lm["tail"][0]) - [1.5, 3.5, 1.5]), tuple(np.array(lm["tail"][1]) + [6.0, 1.5, 1.5])),
         ("vortex", 5, (le[0] - 1, b - 3.5, te[2] - 1.8), (te[0] + 40, b + 1.4, te[2] + 2.5)),
         ("tip", 6, (le[0] - 0.6, b - 1.5, te[2] - 0.8), (te[0] + 3, b + 0.6, le[2] + 0.8)),
     ]
     surf = (5, 6)                                        # 16 cm, 8 cm (courbure : bord d'attaque, bout d'aile)
     edges = 7                                            # 4 cm sur les arêtes vives (bord de fuite, bout d'aile)
 
-    fwd, core = seeds(lm, bb)
+    families = seeds(lm)
     s, c = case / "system", case / "constant"
     for d in (s, c / "triSurface", case / "0.orig"):
         d.mkdir(parents=True, exist_ok=True)
@@ -400,8 +409,7 @@ functions
         lRef            {C_REF:.5f};
         Aref            {S_REF / 2:.4f};          // demi-avion
     }}
-{streamline_fn("streamLines", fwd, "forward")}
-{streamline_fn("streamLinesCore", core, "bidirectional")}
+{"".join(streamline_fn(name, pts, "bidirectional") for name, pts in families.items())}
     surfaces
     {{
         type            surfaces;
@@ -426,7 +434,7 @@ RAS { RASModel kOmegaSST; turbulence on; printCoeffs on; }"""))
         (case / "0.orig" / name).write_text(txt)
     return {"domain_min": dom_min.tolist(), "domain_max": dom_max.tolist(), "base_cells": n.tolist(),
             "base_size_m": h, "surface_levels": list(surf), "edge_level": edges,
-            "boxes": [[bx[0], bx[1]] for bx in boxes], "seeds": len(fwd), "seeds_core": len(core),
+            "boxes": [[bx[0], bx[1]] for bx in boxes], "seeds": {k: len(v) for k, v in families.items()},
             "end_iter": end_iter}
 
 
@@ -465,7 +473,7 @@ def main() -> None:
     info |= {"surface_triangles": int(len(f)), "bbox": bb_half.tolist(), "u_inf": U_INF, "nu": NU,
              "alpha_deg": ALPHA, "s_ref": S_REF, "c_ref": C_REF, "mrc": MRC.tolist(), "quick": args.quick,
              "reynolds_c": U_INF * C_REF / NU, "landmarks": lm, "geometry": GEOMETRY,
-             "x_end": float(bb_half[1, 0] + 20.0)}
+             "x_end": float(bb_half[1, 0] + 45.0)}
     (args.meta / "case.json").write_text(json.dumps(info, indent=1))
     print(json.dumps({k: v_ for k, v_ in info.items() if k != "landmarks"}), flush=True)
 
