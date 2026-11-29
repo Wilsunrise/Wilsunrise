@@ -13,21 +13,16 @@ Usage : python generator/banner.py [--date AAAA-MM-JJ] [--out assets]
 from __future__ import annotations
 
 import argparse
-import base64
-import io
-import logging
 import random
+import sys
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from astral import Observer
 from astral.sun import dawn, sunrise
-from fontTools import subset
-from fontTools.ttLib import TTFont
-
-ROOT = Path(__file__).resolve().parent.parent
-FONTS = Path(__file__).resolve().parent / "fonts"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import ROOT, font_face  # noqa: E402
 
 # ESTIA, Bidart
 LAT, LON = 43.44, -1.55
@@ -37,8 +32,6 @@ NAUTICAL = 12  # degrés sous l'horizon
 W, H = 840, 260
 HORIZON = 190
 SUN_X = 660
-
-logging.getLogger("fontTools.subset").setLevel(logging.ERROR)
 
 PALETTES = {
     "light": {
@@ -59,29 +52,6 @@ def sun_data(day: date) -> dict[str, str]:
     rise = sunrise(obs, date=day, tzinfo=TZ)
     naut = dawn(obs, date=day, tzinfo=TZ, depression=NAUTICAL)
     return {"sunrise": rise.strftime("%H:%M"), "nautical": naut.strftime("%H:%M")}
-
-
-# --------------------------------------------------------------------------- polices
-
-def font_face(family: str, ttf: str, text: str, weight: int = 400) -> str:
-    """Sous-ensemble WOFF2 limité aux glyphes de `text`, en @font-face base64."""
-    # recalcTimestamp=False : head.modified reste celui du fichier source,
-    # sinon chaque génération produit une police différente (et un commit inutile).
-    font = TTFont(FONTS / ttf, recalcTimestamp=False)
-    opts = subset.Options()
-    opts.flavor = "woff2"
-    opts.layout_features = ["kern", "liga", "tnum"]
-    opts.name_IDs = []
-    opts.notdef_outline = True
-    sub = subset.Subsetter(opts)
-    sub.populate(text=text)
-    sub.subset(font)
-    buf = io.BytesIO()
-    font.flavor = "woff2"
-    font.save(buf)
-    b64 = base64.b64encode(buf.getvalue()).decode()
-    return (f"@font-face{{font-family:'{family}';font-weight:{weight};"
-            f"src:url(data:font/woff2;base64,{b64}) format('woff2');}}")
 
 
 # --------------------------------------------------------------------------- dessin

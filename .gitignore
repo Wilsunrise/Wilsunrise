@@ -2,3 +2,4 @@ CLAUDE.local.md
 notes/
 .venv/
 __pycache__/
+.cache/
