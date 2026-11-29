@@ -132,7 +132,7 @@ Interdits :
 
 ## 6. Maquette du README
 
-Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, la voiture en pleine largeur (pièce maîtresse), puis la capsule en pleine largeur. Images bord à bord, `align="top"`, une balise par ligne.
+Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, la voiture en pleine largeur (pièce maîtresse), puis l'avion en pleine largeur. Images bord à bord, `align="top"`, une balise par ligne.
 
 ```
 ┌────────────────────────────────────────────────────────────┐  01 bannière 840×260 (SVG)
@@ -144,10 +144,10 @@ Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sou
 │        ≈≈≈≈≈≈≈≈≈≈≈≈╲▁▁▁▁▁▁╱≈≈≈≈≈≈≈≈≈≈                       │  lignes de courant OpenFOAM, version unique
 │     ≈≈≈≈≈≈≈≈≈ (●)▔▔▔▔▔▔(●) ≈≈≈≈                            │  (fond noir, clair comme sombre)
 ├────────────────────────────────────────────────────────────┤
-│   (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞                   │  capsule 1600×600 (WebP, live-assets)
-│ Capsule type Apollo · Mach · incidence · date              │
+│   @@@≈≈≈≈≈≈≈╲════════╦═══════════╱≈≈≈≈≈@@@                 │  avion 1600×600 (WebP, live-assets/cfd/plane)
+│      @@≈≈≈≈≈≈≈≈≈≈≈≈≈≈╨≈≈≈≈≈≈≈≈≈≈≈≈≈≈@@                     │  tourbillons de bout d'aile en spirale
 └────────────────────────────────────────────────────────────┘
-  ▸ Comment c'est calculé   (voiture, capsule, validation, crédits)
+  ▸ Comment c'est calculé   (voiture, avion, crédits)
   ( LinkedIn ↗ )
 ```
 
@@ -172,7 +172,7 @@ Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite su
 ### Données
 
 - La bannière est datée du jour par `generator/banner.py`. Elle n'affiche aucun lieu.
-- Les trois tuiles sont recalculées chaque nuit : capsule et gros plan par `generator/reentry.py` (section 10), aile par `generator/flow.py` (section 9), en parallèle.
+- La nuit, seuls la bannière et le README sont mis à jour. La voiture (section 11) et l'avion (section 12) sont calculés à la demande. La capsule et le gros plan (`generator/reentry.py`, section 10) et l'aile (`generator/flow.py`, section 9) ne sont plus affichés ni calculés ; leurs générateurs restent dans le dépôt.
 - **Stockage :** les WebP ne sont jamais commités sur `main`. Le workflow les publie sur la branche `live-assets`, réécrite à chaque calcul (un seul commit, sans historique). Le README les lit sur `raw.githubusercontent.com/…/live-assets/…?v=AAAA-MM-JJ` : la date change chaque jour, ce qui force le cache d'images de GitHub à recharger. Sur `main`, le bot ne commite que du texte : bannière SVG, `data/*.json`, README.
 - Les commits de mise à jour sont signés par `github-actions[bot]`, jamais au nom de Wilson. Ils ne gonflent donc pas son graphe de contributions.
 - Rien ne vient des dépôts privés : ni nom, ni description, ni contenu.
@@ -184,9 +184,11 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 | N° | Fichier | Taille | Animé | Générateur | État |
 |---|---|---|---|---|---|
 | 01 | `banner-*.svg` | 840×260 | oui (CSS) | `generator/banner.py` | fait |
-| — | `reentry-*.webp` | 1600×600 | oui (WebP, 7 s) | `generator/reentry.py` | tuile vedette, sur live-assets |
-| — | `flow-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/flow.py` | tuile, sur live-assets |
-| — | `shock-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/reentry.py` | tuile, sur live-assets |
+| — | `cfd/cfd-car.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py` | voiture, sur live-assets |
+| — | `cfd/plane/plane.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py --piece avion` | avion, sur live-assets |
+| — | `reentry-*.webp` | 1600×600 | oui (WebP, 7 s) | `generator/reentry.py` | plus affichée |
+| — | `flow-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/flow.py` | plus affichée |
+| — | `shock-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/reentry.py` | plus affichée |
 | — | `linkedin-*.svg` | 132×36 | non | `generator/button.py` | fait |
 
 ## 8. Vérification
@@ -263,3 +265,24 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - **Fond :** dégradé radial du bleu nuit `#0F1626` au noir `#03050A`, halo (bloom) réservé aux têtes des comètes.
 - **Caméra :** orbite lente en aller-retour de 36° (de 208° à 244°, du trois-quarts avant au profil), en cosinus : départ et retour adoucis, la boucle de 6 s raccorde exactement. Distance fixe.
 - **Fichier :** WebP 1600 × 600, 90 images (15 images/s), moins de 5 Mo (qualité 42, puis 40, 37, 34, 30 si besoin). À 20 images/s, le détail en mouvement imposait une qualité inférieure à 30. Version unique, valable en clair comme en sombre.
+
+## 12. Deuxième pièce : avion de ligne en 3D, tourbillons de bout d'aile
+
+### Calcul (à la demande, jamais la nuit)
+
+- **Géométrie :** NASA Common Research Model, configuration aile-fuselage-empennage du 4ᵉ AIAA Drag Prediction Workshop (`DPW4_wbt_ih+0_v03`, empennage horizontal calé à 0°, IGES en pouces, demi-avion y ≥ 0), diffusée par la NASA. Avion de ligne de recherche, sans marque ni livrée. Cette configuration n'a ni dérive ni moteurs : on n'ajoute aucune pièce qui ne serait pas calculée. Surfaces maillées par gmsh (OpenCASCADE, faces cousues à 1 mm), 542 k triangles, décimés à 250 k (500 k avec le miroir) pour snappyHexMesh et à 120 k (avion complet) pour le rendu. Le fichier contient aussi un bouchon plan du profil d'emplanture (12,9 m², à y ≈ 3,05 m), noyé dans le fuselage et l'aile : ses bords sont les seules arêtes libres, et snappyHexMesh ignore une surface intérieure. Références : S_ref = 594 720 in² (383,7 m²), c_ref = 275,8 in (7,005 m), point de référence des moments (1325,9 ; 0 ; 177,95) in.
+- **Cas :** l'avion est cabré de 8° autour du point de référence des moments ; l'air arrive selon x, la portance est selon z. Vol libre à 80 m/s (288 km/h, décollage), air ν = 1,5·10⁻⁵ m²/s (Re ≈ 3,7·10⁷ sur c_ref). Demi-modèle, plan de symétrie y = 0 ; entrée à vitesse imposée, sortie à pression nulle, autres faces glissantes.
+- **Maillage :** snappyHexMesh, maille de base 5,12 m, surface aux niveaux 5 et 6 (16 et 8 cm), arêtes vives au niveau 7 (4 cm). Boîtes : sillage lointain (niveau 2), proche (3), aile, empennage et sillage du bout d'aile jusqu'à 45 m derrière l'avion (4), tourbillon sur 40 m derrière le bout d'aile (5, 16 cm), bout d'aile (6, 8 cm). Sans couches de prisme (lois de paroi). 1,53 million de mailles pour le demi-avion.
+- **Solveur :** simpleFoam (SIMPLEC), k-ω SST, lois de paroi, départ potentialFoam, garde-fou à 49 min. Calcul du 29.11.2026 : 1 031 itérations, Cz 0,815, Cx 0,0611 (moyennes des 200 dernières, stables).
+- **Lignes de courant :** trois familles de graines (demi-envergure, miroir à l'export), toutes suivies dans les deux sens, de l'entrée du domaine à la sortie : `Surf`, au ras du bord d'attaque (13 stations d'envergure) et autour du fuselage avant (5 points, de dessus à dessous) ; `Tip`, grille de 48 points juste devant le bout d'aile, surtout sous l'aile ; `Core`, 50 points en anneaux (rayons de 0,15 à 1,2 m) autour du cœur estimé du tourbillon, 2 m derrière le bout d'aile. L'export remet chaque moitié dans le sens de l'air et note sa famille ; la scène recolle les deux moitiés de chaque ligne. Enroulement mesuré sur 35 m : 58 lignes font au moins 1 tour, 23 au moins 2 (jusqu'à 2,8).
+- **Déclenchement :** tâche `avion` du workflow `profile.yml` ; `avion-essai` (même maillage, 120 itérations, rien n'est publié) ; `avion-rendu` (rendu seul, sur les données du dernier calcul). Hors de `main`, rien n'est publié : le WebP reste un artefact du run.
+
+### Rendu
+
+Même style que la voiture (section 11) : comètes, échelle de vitesse, fond, halo, liseré et carte de pression en dégradé. Différences :
+
+- **À plat :** la scène entière (avion et lignes) est tournée de l'incidence du calcul. L'avion apparaît en vol horizontal, comme sur les visuels de constructeurs, et l'air arrive par en dessous. Pas de sol ; l'avion est symétrisé.
+- **Matériau :** métal satiné gris clair (`#B0B8C2`, métal 0,3, rugosité 0,45, vernis presque nul), pour qu'il se détache du fond. Lumière principale de face haute, du côté de la caméra ; contre-jour froid ; appoint doux par en dessous, qui éclaire le dessous des ailes.
+- **Caméra :** téléobjectif (champ vertical de 14°), qui évite que la perspective grossisse le nez et efface l'aile lointaine. Le départ est en trois-quarts avant (20° du nez), 14° par en dessous. L'orbite lente passe au-dessus (+23° de profil, on voit toute la voilure) jusqu'au trois-quarts arrière (35° de la queue, +12°), où les spirales se révèlent, puis revient. Azimut et élévation suivent un cosinus, ce qui adoucit les deux bouts. **Cadrage automatique** à chaque image : l'avion occupe 75 % de la largeur, centré, sauf si les lignes du tourbillon sortiraient du cadre ; elles restent alors dans 94 % de la largeur et 90 % de la hauteur, et la caméra recule. Mesuré : l'avion occupe 77 % de la largeur devant, 68 % de profil et 61 % derrière, et les deux tourbillons restent dans le cadre aux quatre instants de la planche.
+- **Lignes :** longues, de 12 m devant le nez (8 m devant le bout d'aile pour les familles `Tip` et `Core`, qui sinon forment un faisceau serré) jusqu'à 24 m derrière l'avion, en fondu sur 12 m aux deux bouts. Dans le sillage du bout d'aile, seules les lignes qui font au moins un demi-tour autour du cœur sont gardées (172 sur 196). Le cœur est estimé tranche par tranche.
+- **Fichier :** WebP 1600 × 600, boucle de 9 s raccord, 12 images/s (108 images), 4,8 Mo (qualité 42), sous `live-assets/cfd/plane/plane.webp`. La caméra bouge, donc chaque image change entièrement : à 15 images/s et 10 s, le fichier dépassait 5 Mo même à la qualité 30.

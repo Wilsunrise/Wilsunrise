@@ -62,13 +62,14 @@ def decimate(v: np.ndarray, f: np.ndarray, target: int) -> tuple[np.ndarray, np.
     return v2.astype(np.float64), f2.astype(np.int64)
 
 
-def write_stl(path: Path, v: np.ndarray, f: np.ndarray, name: str = "car") -> None:
+def write_stl(path: Path, v: np.ndarray, f: np.ndarray, name: str = "car",
+              note: str = "DrivAerML run 1, CC BY-SA 4.0") -> None:
     t = v[f].astype(np.float32)
     nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-20)
     rec = np.zeros(len(f), dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
     rec["n"], rec["v"] = nrm, t
-    head = f"{name} (DrivAerML run 1, CC BY-SA 4.0)".encode().ljust(80, b" ")
+    head = f"{name} ({note})".encode().ljust(80, b" ")
     path.write_bytes(head + np.uint32(len(f)).tobytes() + rec.tobytes())
 
 
