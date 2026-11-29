@@ -6,6 +6,9 @@ jour ; ce script la reporte dans l'alt de l'<img> correspondant (version claire)
 Si la version sombre dit autre chose (la bannière : aube nautique au lieu du lever),
 ses phrases propres sont ajoutées après « En mode sombre : ».
 
+Images WebP (simulation) : pas de <title> possible, l'alt est lu dans data/<image>.json
+(clé « alt »), écrit par le générateur.
+
 Lancé chaque nuit après les générateurs, avant le test anti-fuite.
 
 Usage : python generator/readme_alt.py
@@ -13,6 +16,7 @@ Usage : python generator/readme_alt.py
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from html import escape, unescape
@@ -22,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ASSETS, ROOT  # noqa: E402
 
 README = ROOT / "README.md"
-IMG = re.compile(r'(<img src="assets/([\w-]+)-light\.svg"[^>]*?\balt=")([^"]*)(")')
+IMG = re.compile(r'(<img src="assets/([\w-]+)-light\.(?:svg|webp)"[^>]*?\balt=")([^"]*)(")')
 
 
 def svg_title(path: Path) -> str:
@@ -37,7 +41,8 @@ def sentences(text: str) -> list[str]:
 def alt_for(asset: str) -> str | None:
     light, dark = ASSETS / f"{asset}-light.svg", ASSETS / f"{asset}-dark.svg"
     if not light.exists():
-        return None
+        meta = ROOT / "data" / f"{asset}.json"
+        return json.loads(meta.read_text(encoding="utf-8")).get("alt") if meta.exists() else None
     alt = svg_title(light)
     if dark.exists():
         extra = [s for s in sentences(svg_title(dark)) if s not in sentences(alt)]

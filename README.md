@@ -1,37 +1,6 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img src="assets/banner-light.svg" width="100%" alt="Wilson Sevou, étudiant ingénieur à l'ESTIA. Lever du soleil sur l'horizon de Bidart à 08:16. En mode sombre : ciel de fin de nuit à Bidart, aube nautique à 07:09.">
-</picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg"><img src="assets/banner-light.svg" width="100%" align="top" alt="Wilson Sevou, étudiant ingénieur à l'ESTIA : simulation numérique, mécanique des fluides, thermique. Dessin technique d'un soleil levant sur l'horizon, coté comme une pièce. En mode sombre : dessin technique d'un ciel étoilé de fin de nuit, le soleil encore sous l'horizon."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.webp"><source media="(prefers-color-scheme: light)" srcset="assets/flow-light.webp"><img src="assets/flow-light.webp" width="100%" align="top" alt="Simulation numérique de l'écoulement autour d'un profil NACA 0012 à 18,8° d'incidence, Reynolds 600, méthode de Boltzmann sur réseau D2Q9 : allée de tourbillons de Kármán dans le sillage. Vorticité en bleu (sens horaire) et en orange (sens anti-horaire), traceurs advectés. Calcul du 29.11.2026."></picture>
 
-# Wilson Sevou
-
-Étudiant ingénieur à l'ESTIA : mécatronique, IA, outils et logiciels.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/card-now-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/card-now-light.svg">
-  <img src="assets/card-now-light.svg" width="100%" alt="En ce moment, langages de mes commits sur 30 jours : Python 77,8 %, JavaScript 6,0 %, HTML 1,8 %, Autres 14,4 %.">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/card-timeline-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/card-timeline-light.svg">
-  <img src="assets/card-timeline-light.svg" width="100%" alt="Périodes : 177 commits répartis sur 36 mois depuis déc. 2023, dont 5 mois actifs. Mois le plus chargé : déc. 2023, 70 commits, surtout en Markdown. Périodes : déc. 2023 · Markdown ; janv. 2024 · HTML ; juin 2024 · Markdown ; oct. 2026 · JavaScript ; nov. 2026 · Python.">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/card-rhythm-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/card-rhythm-light.svg">
-  <img src="assets/card-rhythm-light.svg" width="100%" alt="Rythme, heure de Paris : grille des jours et des heures de mes 177 commits depuis déc. 2023. Jour le plus actif : dimanche (52 commits).">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/city-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/city-light.svg">
-  <img src="assets/city-light.svg" width="100%" alt="La ville : un bâtiment par semaine sur 53 semaines, 118 contributions, 4 semaines actives ; les 49 autres sont des parcelles vides en pointillés. Semaine la plus haute : 91 contributions, semaine du 22.11.2026.">
-</picture>
-
-<sub>Cartes régénérées chaque nuit à partir de mes commits (dépôts privés compris, en agrégats seulement : langages, mois, heures).</sub>
+<sub>Simulation recalculée chaque nuit par GitHub Actions : Boltzmann sur réseau D2Q9 en numpy, incidence tirée de la date, période de lâcher mesurée puis bouclée sur deux périodes. Code : <code>generator/flow.py</code>.</sub>
 
 [LinkedIn](https://www.linkedin.com/in/wilson-s-7aba1a295/)
