@@ -3,39 +3,39 @@
   "timezone": "Europe/Paris",
   "weighting": "1 commit = 1, réparti entre les langages des fichiers modifiés au prorata des lignes modifiées ; Markdown et YAML seulement sans code",
   "first_commit_month": "2023-12",
-  "total_commits": 214,
+  "total_commits": 177,
   "languages_overall": [
     {
       "language": "Markdown",
-      "share": 0.3598
+      "share": 0.435
     },
     {
       "language": "Python",
-      "share": 0.2019
-    },
-    {
-      "language": "HTML",
-      "share": 0.183
+      "share": 0.261
     },
     {
       "language": "JavaScript",
-      "share": 0.1293
+      "share": 0.1563
+    },
+    {
+      "language": "HTML",
+      "share": 0.0591
     },
     {
       "language": "Autre",
-      "share": 0.0701
-    },
-    {
-      "language": "CSS",
-      "share": 0.0326
+      "share": 0.0452
     },
     {
       "language": "YAML",
-      "share": 0.014
+      "share": 0.0169
+    },
+    {
+      "language": "CSS",
+      "share": 0.015
     },
     {
       "language": "C",
-      "share": 0.0093
+      "share": 0.0113
     },
     {
       "language": "Shell",
@@ -46,41 +46,41 @@
     "window_days": 30,
     "from": "2026-10-31",
     "to": "2026-11-29",
-    "commits": 50,
+    "commits": 53,
     "languages": [
       {
         "language": "Python",
-        "share": 0.7643,
-        "weight": 38.21
+        "share": 0.7776,
+        "weight": 41.21
       },
       {
         "language": "JavaScript",
-        "share": 0.0637,
+        "share": 0.0601,
         "weight": 3.19
       },
       {
         "language": "Markdown",
-        "share": 0.06,
+        "share": 0.0566,
         "weight": 3.0
       },
       {
         "language": "Autre",
-        "share": 0.04,
+        "share": 0.0377,
         "weight": 2.0
       },
       {
         "language": "C",
-        "share": 0.04,
+        "share": 0.0377,
         "weight": 2.0
       },
       {
         "language": "HTML",
-        "share": 0.0186,
+        "share": 0.0176,
         "weight": 0.93
       },
       {
         "language": "CSS",
-        "share": 0.0132,
+        "share": 0.0125,
         "weight": 0.66
       },
       {
@@ -184,13 +184,9 @@
     },
     {
       "month": "2025-01",
-      "commits": 40,
-      "dominant": "HTML",
-      "languages": {
-        "HTML": 28.7,
-        "Autre": 7.0,
-        "CSS": 4.3
-      }
+      "commits": 0,
+      "dominant": null,
+      "languages": {}
     },
     {
       "month": "2025-02",
@@ -327,10 +323,10 @@
     },
     {
       "month": "2026-11",
-      "commits": 50,
+      "commits": 53,
       "dominant": "Python",
       "languages": {
-        "Python": 38.21,
+        "Python": 41.21,
         "JavaScript": 3.19,
         "Markdown": 3.0,
         "Autre": 2.0,
@@ -352,22 +348,22 @@
       "dim"
     ],
     "by_hour": [
-      4,
+      6,
       2,
       25,
-      7,
+      8,
       0,
       0,
       0,
       0,
       4,
-      20,
+      3,
       0,
       23,
       7,
       3,
-      21,
-      13,
+      7,
+      4,
       10,
       7,
       0,
@@ -378,13 +374,13 @@
       12
     ],
     "by_weekday": [
-      48,
-      62,
+      25,
+      45,
       5,
       0,
       7,
       43,
-      49
+      52
     ],
     "matrix": [
       [
@@ -402,8 +398,8 @@
         2,
         1,
         1,
-        14,
-        9,
+        0,
+        0,
         3,
         3,
         0,
@@ -423,7 +419,7 @@
         0,
         0,
         0,
-        17,
+        0,
         0,
         12,
         0,
@@ -544,10 +540,10 @@
         6
       ],
       [
-        0,
+        2,
         0,
         22,
-        7,
+        8,
         0,
         0,
         0,
