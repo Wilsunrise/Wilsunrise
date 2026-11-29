@@ -37,7 +37,7 @@
     96
    ],
    "steps": 2182,
-   "seconds": 4.7,
+   "seconds": 6.9,
    "standoff_over_r": 0.457,
    "billig_over_r": 0.4289,
    "gap_pct": 6.57,
@@ -52,7 +52,7 @@
     192
    ],
    "steps": 4671,
-   "seconds": 35.8,
+   "seconds": 52.9,
    "standoff_over_r": 0.442,
    "billig_over_r": 0.4289,
    "gap_pct": 3.07,
@@ -61,12 +61,20 @@
    "p0_gap_pct": -1.01
   }
  ],
- "sim_seconds": 297.5,
- "render_seconds": 42.6,
- "peak_rss_mb": 582,
- "webp_quality": 50,
- "webp_light_bytes": 2512612,
- "webp_dark_bytes": 2723850,
+ "billig_gap_pct": 3.07,
+ "sim_seconds": 488.5,
+ "render_seconds": 49.8,
+ "peak_rss_mb": 377,
+ "webp_quality": {
+  "reentry": 50,
+  "shock": 50
+ },
+ "webp_bytes": {
+  "reentry-light": 2234120,
+  "reentry-dark": 2480150,
+  "shock-light": 539794,
+  "shock-dark": 548646
+ },
  "frames": 168,
  "fps": 24,
  "alt": "Simulation numérique d'une capsule de forme type Apollo (section 2D) en rentrée atmosphérique, Mach 6,7, incidence 7,3°, équations d'Euler en gaz parfait : choc détaché courbe devant le bouclier et sillage instationnaire, en strioscopie numérique dorée ; gaz de choc chaud près du bouclier en orange. Calcul du 29.11.2026."
