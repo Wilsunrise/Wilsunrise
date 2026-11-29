@@ -1,0 +1,8 @@
+{
+  "name": "wilsunrise-tracker3d",
+  "private": true,
+  "description": "Scène three.js du suiveur solaire, rendue image par image par generator/render3d.py",
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}
