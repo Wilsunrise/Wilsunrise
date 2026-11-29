@@ -1,4 +1,4 @@
-"""Rend la voiture et ses lignes de courant (generator/cfd3d/) image par image, puis encode.
+"""Rend la voiture ou l'avion et leurs lignes de courant (generator/cfd3d/) image par image, puis encode.
 
 Même principe que render3d.py (branche test/3d-render) : pas de temps réel, chaque image est
 calculée à un instant fixe u ∈ [0, 1) de la boucle, la page three.js rend dans Chromium headless
@@ -10,7 +10,7 @@ les comètes avancent d'un nombre entier de périodes par boucle : l'image n est
 Une seule version (fond noir), valable en clair comme en sombre.
 
 Prérequis : cd generator/cfd3d && npm ci   (three.js, version fixée)
-Usage : python generator/render_cfd.py --data DIR --out DIR [--still 0 0.33 0.66] [--set clé=valeur …]
+Usage : python generator/render_cfd.py [--piece voiture|avion] --data DIR --out DIR [--still 0 0.33 0.66] [--set clé=valeur …]
 """
 
 from __future__ import annotations
@@ -45,6 +45,20 @@ LOOK = {
     "cometSpacing": 2.4, "cometCycles": 3, "cometTail": 0.12, "cometWidth": 1.5, "cometGain": 2.4, "cometWhite": 0.2,
     "bloom": 0.4, "bloomRadius": 0.3, "bloomThreshold": 0.9,
     "fov": 28, "camAz": 226, "camSwing": 18, "camEl": 10, "fill": 0.68, "target": [1.6, 0.12, 0.0],
+}
+
+# Avion (NASA CRM, symétrisé) : même style ; pas de sol, échelle × 15 environ, vue de trois-quarts
+# arrière en légère plongée, toutes les lignes gardées (les graines visent déjà le tourbillon et l'extrados).
+LOOK_PLANE = LOOK | {
+    "ground": None, "files": {"meta": "plane.json", "body": "plane-body.bin", "lines": "plane-lines.bin"},
+    "nearCar": 0, "sideCut": None, "glowX": 1.0, "glowY": 0.5,
+    "cometSpacing": 18, "cometTail": 0.12,
+    "fov": 28, "camAz": 32, "camSwing": 12, "camEl": 20, "fill": 0.66, "target": [42.0, 5.0, 0.0],
+    "near": 1.0, "far": 2000, "distGuess": 150,
+}
+PIECES = {   # réglages, nom du WebP, méta du calcul
+    "voiture": (LOOK, "cfd-car.webp", "cfd.json"),
+    "avion": (LOOK_PLANE, "plane.webp", "plane.json"),
 }
 
 
@@ -97,7 +111,8 @@ def durations(n: int, fps: int) -> list[int]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", type=Path, required=True, help="dossier de cfd.json, cfd-car.bin, cfd-lines.bin")
+    ap.add_argument("--piece", choices=PIECES, default="voiture")
+    ap.add_argument("--data", type=Path, required=True, help="dossier du calcul exporté (méta JSON, surface, lignes)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--seconds", type=float, default=6)
     ap.add_argument("--fps", type=int, default=15)   # 90 images : qualité 40 sous 5 Mo
@@ -110,7 +125,8 @@ def main() -> None:
     ap.add_argument("--summary", type=Path, help="écrit aussi le résumé du README (data/cfd.json)")
     args = ap.parse_args()
 
-    look = dict(LOOK)
+    base, webp_name, meta_name = PIECES[args.piece]
+    look = dict(base)
     for kv in args.set:
         k, v = kv.split("=", 1)
         look[k] = json.loads(v) if v[:1] in "[{-0123456789.tf" else v
@@ -123,21 +139,21 @@ def main() -> None:
     t0 = time.perf_counter()
     ims = render(args.data, look, [k / n for k in range(n)], args.width, args.height, args.scale)
     t_render = time.perf_counter() - t0
-    path = args.out / "cfd-car.webp"
+    path = args.out / webp_name
     for q in (args.quality, 40, 37, 34, 30):
         ims[0].save(path, save_all=True, append_images=ims[1:], duration=durations(n, args.fps), loop=0,
                     quality=q, method=4)
         if path.stat().st_size <= 4.9e6:
             break
         print(f"WebP {path.stat().st_size / 1e6:.2f} Mo à la qualité {q} : plus compressé")
-    meta_p = args.data / "cfd.json"
+    meta_p = args.data / meta_name
     meta = json.loads(meta_p.read_text()) if meta_p.exists() else {}
     meta["render"] = {"frames": n, "fps": args.fps, "seconds": args.seconds, "webp_bytes": path.stat().st_size,
                       "webp_quality": q, "render_seconds": round(t_render, 1), "look": look}
-    (args.out / "cfd.json").write_text(json.dumps(meta))
+    (args.out / meta_name).write_text(json.dumps(meta))
     print(f"{path}  {path.stat().st_size / 1e6:.2f} Mo (qualité {q}) ; rendu {t_render:.0f} s")
     if args.summary and meta.get("coeffs"):
-        write_summary(meta, args.summary)
+        (write_summary if args.piece == "voiture" else write_summary_plane)(meta, args.summary)
 
 
 def write_summary(meta: dict, path: Path) -> None:
@@ -170,3 +186,31 @@ def write_summary(meta: dict, path: Path) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def write_summary_plane(meta: dict, path: Path) -> None:
+    """Résumé de l'avion pour le README (data/plane.json sur main) : sans les tableaux."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    c, case = meta["coeffs"], meta["case"]
+    fr = lambda x, n: f"{x:.{n}f}".replace(".", ",")
+    s = {
+        "date": datetime.now(ZoneInfo("Europe/Paris")).date().isoformat(),
+        "geometry": meta["geometry"], "u_inf_ms": case["u_inf"], "u_inf_kmh": round(case["u_inf"] * 3.6),
+        "alpha_deg": case["alpha_deg"], "reynolds_cref": round(case["reynolds_c"]),
+        "cells_half_model": meta["cells_half_model"], "iterations": c["iterations"],
+        "cz": round(c["cl"], 3), "cx": round(c["cd"], 4), "cx_std_last": round(c["cd_std_last"], 4),
+        "mesh_seconds": meta.get("run", {}).get("mesh_seconds"), "solve_seconds": meta.get("run", {}).get("solve_seconds"),
+        "lines_total": meta["lines"]["count"], "webp_bytes": meta["render"]["webp_bytes"],
+        "loop_seconds": meta["render"]["seconds"], "fps": meta["render"]["fps"],
+    }
+    s["alt"] = (f"Calcul OpenFOAM de l'écoulement autour d'un avion de ligne de recherche (NASA Common Research "
+                f"Model, aile et fuselage) au décollage, {s['u_inf_kmh']} km/h, incidence {fr(case['alpha_deg'], 0)}° : "
+                f"vu de trois-quarts arrière, les lignes de courant s'enroulent en spirale derrière chaque bout d'aile "
+                f"(tourbillons marginaux) et filent sur l'extrados, colorées du bleu (air lent) au rouge (air rapide), "
+                f"parcourues de traînées lumineuses à la vitesse locale de l'air ; Cz calculé {fr(c['cl'], 2)}, "
+                f"Cx {fr(c['cd'], 3)}.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"{path} : Cz {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}")

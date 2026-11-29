@@ -1,7 +1,8 @@
-// Voiture (DrivAer) et lignes de courant d'un calcul OpenFOAM, rendues image par image.
+// Voiture (DrivAer) ou avion (NASA CRM) et lignes de courant d'un calcul OpenFOAM, rendus image par image.
 // Piloté par generator/render_cfd.py : await window.setup(opts) puis window.renderFrame(t).
-// Données (dossier data/) : cfd.json, cfd-car.bin, cfd-lines.bin (voir generator/cfd/export.py).
-// Repère du calcul : x vers l'arrière de la voiture, y latéral, z vers le haut (mètres).
+// Données (dossier data/, noms dans opts.files) : méta JSON, surface et lignes (voir generator/cfd/export.py).
+// Repère du calcul : x dans le sens de l'air (vers l'arrière), y latéral, z vers le haut (mètres).
+// opts.ground = null : pas de sol (avion en vol) ; sans reflet, sans ombre de contact.
 // Repère three.js : Y vers le haut ; on passe de (x, y, z) à (x, z, −y).
 
 import * as THREE from "three";
@@ -67,7 +68,7 @@ function carMaterial(mirror) {
 }
 
 function buildCar(meta, buf) {
-  const nv = meta.car.vertices, nf = meta.car.faces;
+  const nv = (meta.body || meta.car).vertices, nf = (meta.body || meta.car).faces;
   const v = new Float32Array(buf, 0, nv * 3);
   const f = new Uint32Array(buf, nv * 12, nf * 3);
   const cp = half(buf, nv * 12 + nf * 12, nv);
@@ -111,7 +112,7 @@ function buildCar(meta, buf) {
 }
 
 // Grille d'occupation de la carrosserie (pas h), dilatée de r : « cette ligne passe-t-elle près de la voiture ? »
-function nearCarTest(carPos, r, h = 0.05) {
+function nearCarTest(carPos, r, h) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < carPos.length; i += 3) for (let c = 0; c < 3; c++) {
     lo[c] = Math.min(lo[c], carPos[i + c] - r); hi[c] = Math.max(hi[c], carPos[i + c] + r);
@@ -142,7 +143,8 @@ function buildLines(meta, buf, carRaw) {
   const P = new Float32Array(buf, 0, np * 3);
   const S = half(buf, np * 12, np);
   // on garde les lignes qui passent près de la carrosserie (et une sur `every`)
-  const near = nearCarTest(carRaw, O.nearCar);
+  const near = O.nearCar > 0 ? nearCarTest(carRaw, O.nearCar, O.nearGrid ?? 0.05) : () => true;
+  const sideCut = O.sideCut ?? Infinity;
   const keep = [];
   for (let l = 0; l < nl; l++) {
     if (l % O.every !== 0) continue;
@@ -150,7 +152,7 @@ function buildLines(meta, buf, carRaw) {
     for (let i = offs[l]; i < offs[l + 1] && !ok; i += 2) ok = near(P[3 * i], P[3 * i + 1], P[3 * i + 2]);
     for (let i = offs[l]; i < offs[l + 1]; i++) ySum += P[3 * i + 1];
     // flanc côté caméra (y > sideCut en moyenne) : laissé libre pour que la carrosserie se lise
-    if (ok && ySum / (offs[l + 1] - offs[l]) <= O.sideCut) keep.push(l);
+    if (ok && ySum / (offs[l + 1] - offs[l]) <= sideCut) keep.push(l);
   }
   let nseg = 0;
   for (const l of keep) nseg += offs[l + 1] - offs[l] - 1;
@@ -261,8 +263,10 @@ function studio() {
 
 window.setup = async (opts) => {
   O = opts;
-  const meta = await (await fetch("data/cfd.json")).json();
-  const [carBuf, lineBuf] = await Promise.all([bin("cfd-car.bin"), bin("cfd-lines.bin")]);
+  const F = O.files || { meta: "cfd.json", body: "cfd-car.bin", lines: "cfd-lines.bin" };
+  const meta = await (await fetch("data/" + F.meta)).json();
+  const [carBuf, lineBuf] = await Promise.all([bin(F.body), bin(F.lines)]);
+  const nBody = (meta.body || meta.car).vertices;
   renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(O.scale);
   renderer.setSize(O.width, O.height);
@@ -277,11 +281,34 @@ window.setup = async (opts) => {
   scene.environmentIntensity = O.env;
 
   const [car, refl] = buildCar(meta, carBuf);
-  scene.add(car, refl);
-  const [baseLines, comets, cg] = buildLines(meta, lineBuf, new Float32Array(carBuf, 0, meta.car.vertices * 3));
+  scene.add(car);
+  const [baseLines, comets, cg] = buildLines(meta, lineBuf, new Float32Array(carBuf, 0, nBody * 3));
   cometGeo = cg;
   scene.add(baseLines, comets);
+  if (O.ground !== null) { scene.add(refl); addGround(); }
 
+  const key = new THREE.DirectionalLight(0xffffff, O.key);
+  key.position.set(-3, 6, 4);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x9fc4ff, O.rim);
+  rim.position.set(6, 2.5, -5);
+  scene.add(rim);
+
+  camera = new THREE.PerspectiveCamera(O.fov, O.width / O.height, O.near ?? 0.1, O.far ?? 200);
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(O.width * O.scale, O.height * O.scale), O.bloom, O.bloomRadius, O.bloomThreshold);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  // distance fixe : la voiture occupe en moyenne `fill` de la largeur aux deux bouts de l'orbite
+  DIST = Math.sqrt(fitDist(O.camAz - O.camSwing) * fitDist(O.camAz + O.camSwing));
+  window.meta = meta;
+  return { lines: L.nseg, kept: L.kept, total: meta.lines.count, verts: nBody, q: L.q,
+           dist: DIST, fill: [carWidth(O.camAz - O.camSwing, DIST), carWidth(O.camAz, DIST), carWidth(O.camAz + O.camSwing, DIST)] };
+};
+
+// sol, ombre de contact (voiture seulement)
+function addGround() {
   // sol : très sombre, légère tache de lumière sous la voiture (dégradé radial)
   const fl = new THREE.Mesh(new THREE.CircleGeometry(30, 96), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
@@ -304,26 +331,7 @@ window.setup = async (opts) => {
   sh.scale.set(5.6, 2.6, 1);
   sh.position.set(1.59, O.ground + 0.001, 0);
   scene.add(sh);
-
-  const key = new THREE.DirectionalLight(0xffffff, O.key);
-  key.position.set(-3, 6, 4);
-  scene.add(key);
-  const rim = new THREE.DirectionalLight(0x9fc4ff, O.rim);
-  rim.position.set(6, 2.5, -5);
-  scene.add(rim);
-
-  camera = new THREE.PerspectiveCamera(O.fov, O.width / O.height, 0.1, 200);
-  composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(O.width * O.scale, O.height * O.scale), O.bloom, O.bloomRadius, O.bloomThreshold);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  // distance fixe : la voiture occupe en moyenne `fill` de la largeur aux deux bouts de l'orbite
-  DIST = Math.sqrt(fitDist(O.camAz - O.camSwing) * fitDist(O.camAz + O.camSwing));
-  window.meta = meta;
-  return { lines: L.nseg, kept: L.kept, total: meta.lines.count, verts: meta.car.vertices, q: L.q,
-           dist: DIST, fill: [carWidth(O.camAz - O.camSwing, DIST), carWidth(O.camAz, DIST), carWidth(O.camAz + O.camSwing, DIST)] };
-};
+}
 
 function place(azDeg, dist) {
   const az = azDeg * Math.PI / 180, el = O.camEl * Math.PI / 180;
@@ -347,7 +355,7 @@ function carWidth(azDeg, dist) {
 }
 
 function fitDist(azDeg) {
-  let d = 8;
+  let d = O.distGuess ?? 8;
   for (let i = 0; i < 6; i++) d *= carWidth(azDeg, d) / O.fill;
   return d;
 }

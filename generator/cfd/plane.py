@@ -94,7 +94,7 @@ def landmarks(v: np.ndarray) -> dict:
     tip = v[v[:, 1] > ymax - 0.3]
     le, te = tip[tip[:, 0].argmin()], tip[tip[:, 0].argmax()]
     stations = []
-    for y in np.linspace(4.0, ymax - 1.0, 22):
+    for y in np.linspace(4.0, ymax - 1.0, 26):
         s = v[np.abs(v[:, 1] - y) < 0.15]
         if len(s):
             p = s[s[:, 0].argmin()]
@@ -163,22 +163,23 @@ boundaryField
 def seeds(lm: dict, bb: np.ndarray) -> tuple[list, list]:
     """Graines des lignes de courant (demi-envergure, y ≥ 0 ; le miroir est fait à l'export).
 
-    - tourbillon : grille dense en amont du bout d'aile, surtout sous l'aile (l'air de l'intrados
+    - tourbillon : grille en amont du bout d'aile, surtout sous l'aile (l'air de l'intrados
       contourne le bout et s'enroule) ;
     - cœur du tourbillon : anneaux juste derrière le bout d'aile, suivis dans les deux sens ;
-    - extrados : deux graines juste au-dessus du bord d'attaque, à 22 stations d'envergure ;
-    - contexte : grille lâche en amont de l'avion.
+    - extrados : deux graines juste au-dessus du bord d'attaque, à chaque station d'envergure ;
+    - fuselage : quelques graines devant le nez.
     """
     b, le, te = lm["semispan"], np.array(lm["tip_le"]), np.array(lm["tip_te"])
-    fwd = [(le[0] - 3.0, y, z) for z in np.linspace(le[2] - 2.0, le[2] + 0.3, 12)
-           for y in np.linspace(b - 3.0, b + 0.8, 14)]
+    fwd = [(le[0] - 3.0, y, z) for z in np.linspace(le[2] - 1.2, le[2] + 0.2, 8)
+           for y in np.linspace(b - 2.0, b + 0.6, 10)]
     for x, y, z in lm["le_stations"]:
-        fwd += [(x - 1.5, y, z + 0.3), (x - 1.5, y, z + 0.8)]
+        fwd += [(x - 1.5, y, z + 0.25), (x - 1.5, y, z + 0.6)]
     (xmin, _, zmin), (_, _, zmax) = bb
-    fwd += [(xmin - 5.0, y, z) for z in np.linspace(zmin - 3.0, zmax + 3.0, 6) for y in np.linspace(0.5, b + 4.0, 10)]
+    zn = 0.5 * (zmin + zmax)
+    fwd += [(xmin - 5.0, y, zn + dz) for y in (0.6, 1.8, 3.0) for dz in (-3.0, 0.0, 3.0)]
     c = te + [2.0, -0.4, 0.3]
     core = [(c[0], c[1] + r * math.cos(t), c[2] + r * math.sin(t))
-            for r in (0.25, 0.5, 0.9) for t in np.linspace(0, 2 * math.pi, 8, endpoint=False)]
+            for r in (0.15, 0.3, 0.5, 0.8, 1.2) for t in np.linspace(0, 2 * math.pi, 10, endpoint=False)]
     return fwd, core
 
 
@@ -222,7 +223,7 @@ def write_case(case: Path, bb: np.ndarray, lm: dict, end_iter: int) -> dict:
         ("near", 3, (xmin - 3, 0, zmin - 4), (xmax + 45, b + 4, zmax + 6)),
         ("wing", 4, (le[0] - 22, 0, min(zmin, te[2]) - 1.5), (te[0] + 3, b + 1.5, zmax + 1.5)),
         ("wake", 4, (le[0] - 1, b - 6, te[2] - 4.5), (xmax + 30, b + 2.5, te[2] + 4.0)),
-        ("vortex", 5, (le[0] - 1, b - 3, te[2] - 1.5), (te[0] + 22, b + 1.2, te[2] + 2.2)),
+        ("vortex", 5, (le[0] - 1, b - 3.5, te[2] - 1.8), (te[0] + 40, b + 1.4, te[2] + 2.5)),
         ("tip", 6, (le[0] - 0.6, b - 1.5, te[2] - 0.8), (te[0] + 3, b + 0.6, le[2] + 0.8)),
     ]
     surf = (5, 6)                                        # 16 cm, 8 cm (courbure : bord d'attaque, bout d'aile)
