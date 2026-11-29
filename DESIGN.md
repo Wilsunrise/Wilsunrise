@@ -180,7 +180,7 @@ Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite su
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-now-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/card-now-light.svg"><img src="assets/card-now-light.svg" width="100%" align="top" alt="…"></picture>
 ```
 
-La bannière, en version unique, est une simple balise `<img src="assets/banner.svg" width="100%" align="top" alt="…">`, sur sa propre ligne.
+La bannière, en version unique, est écrite `<picture><img src="assets/banner.svg" width="100%" align="top" alt="…"></picture>`, sur sa propre ligne. Le `<picture>` sans `<source>` est voulu : une ligne qui commence par `<img>` ouvre un bloc HTML séparé, et GitHub laisse alors 16 px entre la bannière et la voiture ; avec `<picture>`, les trois images restent dans un même paragraphe et se touchent (constaté sur la PR de la bannière).
 
 - **Une par ligne, sauf une rangée de tuiles :** si une balise `picture` écrite sur plusieurs lignes suit une autre image sur la même ligne, GitHub la vide et ne garde que l'image claire (constaté sur la PR #8). Les deux tuiles d'une rangée sont donc chacune écrites sur une seule ligne, collées l'une à l'autre ; vérifier dans le HTML rendu que chaque `srcset` sombre est présent.
 
