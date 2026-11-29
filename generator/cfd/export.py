@@ -81,6 +81,42 @@ def read_vtk_lines(path: Path) -> tuple[np.ndarray, list[np.ndarray], np.ndarray
     return pts, lines, U
 
 
+def _vtp_array(el, n_comp_default=1) -> np.ndarray:
+    """DataArray VTK XML, en ASCII ou en binaire base64 inline (en-tête de taille UInt32/UInt64)."""
+    import base64
+
+    kind = {"Float32": "<f4", "Float64": "<f8", "Int32": "<i4", "Int64": "<i8", "UInt32": "<u4", "UInt64": "<u8",
+            "UInt8": "<u1"}[el.get("type")]
+    nc = int(el.get("NumberOfComponents", n_comp_default))
+    if el.get("format", "ascii") == "ascii":
+        a = np.array(el.text.split(), dtype=kind)
+    else:
+        raw = base64.b64decode("".join(el.text.split()))
+        # en-tête : nombre d'octets qui suivent, sur 4 (UInt32) ou 8 (UInt64) octets
+        hdr = 8 if len(raw) >= 8 and int(np.frombuffer(raw[:8], "<u8")[0]) == len(raw) - 8 else 4
+        a = np.frombuffer(raw, dtype=kind, offset=hdr)
+    return a.reshape(-1, nc) if nc > 1 else a
+
+
+def read_vtp_lines(path: Path) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+    """VTK XML PolyData : Points, Lines (connectivity, offsets) et le champ U aux points."""
+    import xml.etree.ElementTree as ET
+
+    piece = ET.parse(path).getroot().find("PolyData/Piece")
+    pts = _vtp_array(piece.find("Points/DataArray"), 3).astype(float)
+    arr = {d.get("Name"): d for d in piece.find("Lines").findall("DataArray")}
+    conn, offs = _vtp_array(arr["connectivity"]), _vtp_array(arr["offsets"])
+    starts = np.r_[0, offs[:-1]]
+    lines = [conn[s:e] for s, e in zip(starts, offs)]
+    U = None
+    for d in piece.find("PointData").findall("DataArray"):
+        if d.get("Name") == "U":
+            U = _vtp_array(d, 3).astype(float)
+    if U is None:
+        raise SystemExit(f"champ U introuvable dans {path}")
+    return pts, lines, U
+
+
 def resample(p: np.ndarray, s: np.ndarray, step: float) -> tuple[np.ndarray, np.ndarray]:
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     if d[-1] < step * 4:
@@ -114,9 +150,12 @@ def main() -> None:
           f"Cz = {coeffs['cl']:.4f}, {coeffs['iterations']} itérations")
 
     # lignes de courant
-    vtks = sorted(args.case.glob("postProcessing/streamLines/*/*.vtk"))
-    print("fichiers VTK :", [str(p.relative_to(args.case)) for p in vtks])
-    pts, lines, Uv = read_vtk_lines(vtks[-1])
+    vtks = sorted(args.case.glob("postProcessing/**/streamLines/*/*.vt[kp]"))
+    print("lignes de courant :", [str(p.relative_to(args.case)) for p in vtks])
+    if not vtks:
+        raise SystemExit("aucun fichier de lignes de courant")
+    reader = read_vtp_lines if vtks[-1].suffix == ".vtp" else read_vtk_lines
+    pts, lines, Uv = reader(vtks[-1])
     speed = np.linalg.norm(Uv, axis=1) / U
     out_p, out_s, offsets = [], [], [0]
     for idx in lines:

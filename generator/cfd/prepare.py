@@ -345,6 +345,7 @@ functions
         libs            (fieldFunctionObjects);
         writeControl    writeTime;
         setFormat       vtk;
+        formatOptions   {{ vtk {{ format ascii; }} }}
         U               U;
         direction       forward;
         fields          (U);

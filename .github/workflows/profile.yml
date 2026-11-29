@@ -187,6 +187,7 @@ jobs:
             work/case/run.json
             work/case/mesh_cells.txt
             work/case/system/
+            work/case/postProcessing/
           retention-days: 14
 
   render:
