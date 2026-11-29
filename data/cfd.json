@@ -1,0 +1,20 @@
+{
+ "date": "2026-11-29",
+ "geometry": "DrivAer (DrivAerML, run 1), N. Ashton et al., CC BY-SA 4.0",
+ "u_inf_kmh": 100.0,
+ "reynolds_length": 8710511,
+ "cells_half_model": 1309296,
+ "iterations": 1041,
+ "cx": 0.317,
+ "cx_std_last": 0.0099,
+ "cz": 0.0814,
+ "cx_ref_drivaerml": 0.3035,
+ "cx_gap_pct": 4.5,
+ "mesh_seconds": 259,
+ "solve_seconds": 2644,
+ "lines_total": 792,
+ "webp_bytes": 4670856,
+ "loop_seconds": 6,
+ "fps": 20,
+ "alt": "Calcul OpenFOAM de l'écoulement autour d'une voiture DrivAer à 100 km/h : lignes de courant colorées par la vitesse, du bleu (air ralenti) au rouge (air accéléré), autour d'une carrosserie noire vue de trois quarts ; Cx calculé 0,317."
+}

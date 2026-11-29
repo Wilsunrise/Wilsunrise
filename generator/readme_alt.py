@@ -5,7 +5,8 @@
    <title> aux lecteurs d'écran : seul l'attribut alt compte. Si la version sombre d'un
    SVG dit autre chose, ses phrases propres sont ajoutées après « En mode sombre : ».
 2. Paramètre ?v=AAAA-MM-JJ des WebP de la branche live-assets : il change chaque jour, ce
-   qui force le cache d'images de GitHub (camo) à recharger les fichiers du jour.
+   qui force le cache d'images de GitHub (camo) à recharger les fichiers du jour. La voiture
+   (cfd/cfd-car.webp, calculée à la demande) prend la date de son rendu, lue dans data/cfd.json.
 3. Valeurs du jour dans la section « Comment c'est calculé » : texte entre des marqueurs
    <!--nom--> … <!--/nom-->.
 
@@ -27,6 +28,7 @@ from common import ASSETS, ROOT  # noqa: E402
 
 README = ROOT / "README.md"
 LIVE_URL = "https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/"
+CAR = re.compile(r'(<img src="' + re.escape(LIVE_URL) + r'cfd/cfd-car\.webp)\?v=[\w-]+("[^>]*?\balt=")([^"]*)(")')
 IMG = re.compile(r'(<img src="(?:assets/|' + re.escape(LIVE_URL) + r')([\w-]+)-light\.(?:svg|webp)'
                  r'(?:\?v=[\w-]+)?"[^>]*?\balt=")([^"]*)(")')
 
@@ -72,6 +74,10 @@ def markers() -> dict[str, str]:
         out["billig"] = ("+" if g >= 0 else "−") + fr(abs(g), 1) + " %"
     if f:
         out["alpha"] = fr(f["alpha_deg"], 1)
+    c = data("cfd")
+    if c:
+        out["cx"] = fr(c["cx"], 3)
+        out["cells"] = fr(c["cells_half_model"] / 1e6, 2)
     return out
 
 
@@ -86,6 +92,10 @@ def main() -> None:
     day = data("reentry").get("date")
     if day:
         new = re.sub(r"(" + re.escape(LIVE_URL) + r"[\w-]+\.webp)\?v=[\w-]+", rf"\1?v={day}", new)
+    c = data("cfd")                       # voiture : calculée à la demande, date et alt propres
+    if c:
+        alt = escape(c["alt"], quote=False).replace('"', "&quot;")
+        new = CAR.sub(lambda m: f'{m.group(1)}?v={c["date"]}{m.group(2)}{alt}{m.group(4)}', new)
     for name, value in markers().items():
         new = re.sub(rf"(<!--{name}-->).*?(<!--/{name}-->)", lambda m: m.group(1) + value + m.group(2), new)
     if new != text:

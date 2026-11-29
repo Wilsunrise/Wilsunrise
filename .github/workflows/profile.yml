@@ -1,21 +1,37 @@
 name: Profil quotidien
 
-# Chaque nuit : la capsule (Euler 2D, avec le gros plan du choc) et l'aile (LBM) sont
-# calculées en parallèle, puis publiées.
+# Chaque nuit : la capsule (Euler 2D) est calculée puis publiée. L'aile (generator/flow.py)
+# n'est plus affichée ni calculée ; son générateur reste dans le dépôt.
 # - Les WebP du jour vont sur la branche live-assets, réécrite à chaque fois : un seul
 #   commit, sans historique. Ils n'alourdissent jamais main.
 # - Sur main, au plus un petit commit du bot par jour (run planifié) : bannière SVG,
 #   data/*.json, README (paramètre ?v=date des images, textes alternatifs, valeurs du jour).
-# Délai maximal : 30 min pour chaque calcul (en parallèle) + 10 min de publication = 40 min.
+# Délai maximal : 30 min de calcul + 10 min de publication = 40 min.
 # Les commits sont signés github-actions[bot] : ils ne comptent pas dans le graphe de Wilson.
+#
+# La voiture (calcul OpenFOAM, rendu three.js) ne tourne jamais la nuit : seulement à la main,
+# avec la tâche « voiture » (60 min au plus pour le calcul). Ses fichiers vivent sous cfd/ sur
+# live-assets ; la publication de nuit les garde.
+# (Un workflow ne peut être lancé à la main que s'il existe sur main : d'où une tâche ici
+# plutôt qu'un fichier de workflow séparé.)
 
 on:
   schedule:
     - cron: "15 2 * * *"   # chaque nuit
   workflow_dispatch:
+    inputs:
+      tache:
+        description: "profil : images du jour ; voiture : calcul OpenFOAM puis rendu ; voiture-essai : maillage grossier ; voiture-rendu : rendu seul"
+        type: choice
+        options: [profil, voiture, voiture-essai, voiture-rendu]
+        default: profil
 
 permissions:
   contents: write
+  actions: read
+
+env:
+  OPENFOAM_IMAGE: opencfd/openfoam-default:2412
 
 concurrency:
   group: profile
@@ -24,6 +40,7 @@ concurrency:
 jobs:
   reentry:
     name: Capsule et gros plan (Euler 2D)
+    if: ${{ github.event_name == 'schedule' || inputs.tache == 'profil' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -43,29 +60,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  flow:
-    name: Aile (LBM D2Q9)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r generator/requirements.txt
-      - run: python generator/flow.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: flow
-          path: |
-            live/
-            data/flow.json
-          if-no-files-found: error
-          retention-days: 3
-
   publish:
     name: Publication
-    needs: [reentry, flow]
+    needs: [reentry]
+    if: ${{ github.event_name == 'schedule' || inputs.tache == 'profil' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -99,7 +97,10 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
-          ls -l live
+          # garder la voiture (cfd/), calculée à la demande seulement
+          git clone -q --depth 1 -b live-assets "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/la \
+            && [ -d /tmp/la/cfd ] && cp -r /tmp/la/cfd live/ || true
+          ls -lR live
           cd live
           git init -q -b live-assets
           git config user.name "github-actions[bot]"
@@ -120,4 +121,119 @@ jobs:
           git add assets/ data/ README.md
           git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
           git commit -m "chore(profil): données du jour"
+          git push
+
+  cfd:
+    name: OpenFOAM (snappyHexMesh, simpleFoam)
+    if: ${{ inputs.tache == 'voiture' || inputs.tache == 'voiture-essai' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Heure de départ (échéance du solveur)
+        run: |
+          # le solveur écrit et s'arrête à 49 min (essai : 20 min), pour laisser export et envoi
+          echo "DEADLINE=$(( $(date +%s) + ${{ inputs.tache == 'voiture-essai' && 1200 || 2940 }} ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.3.5 scipy==1.16.3 fast-simplification==0.1.13
+      - name: Image OpenFOAM
+        run: docker pull -q "$OPENFOAM_IMAGE"
+      - name: Géométrie et cas
+        run: python generator/cfd/prepare.py work/case ${{ inputs.tache == 'voiture-essai' && '--quick' || '' }}
+      - name: Calcul (maillage et solveur)
+        run: |
+          nproc; free -g
+          docker run --rm -u 0 --entrypoint bash -v "$PWD:/work" -w /work "$OPENFOAM_IMAGE" \
+            /work/generator/cfd/run.sh /work/work/case "$DEADLINE"
+          sudo chown -R "$(id -u):$(id -g)" work
+      - name: Export compact
+        run: python generator/cfd/export.py work/case live/cfd --meta cfd-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tache == 'voiture-essai' && 'cfd-essai' || 'cfd-data' }}
+          path: live/cfd/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Journaux OpenFOAM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfd-logs
+          path: |
+            work/case/log.*
+            work/case/run.json
+            work/case/mesh_cells.txt
+            work/case/system/
+            work/case/postProcessing/
+          retention-days: 14
+
+  render:
+    name: Rendu three.js et publication
+    needs: cfd
+    # l'essai (maillage grossier) ne publie rien : il sert à éprouver le pipeline
+    if: ${{ always() && (inputs.tache == 'voiture-rendu' || (inputs.tache == 'voiture' && needs.cfd.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Données de ce calcul
+        if: ${{ inputs.tache == 'voiture' || inputs.tache == 'voiture-essai' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: cfd-data
+          path: live/cfd
+      - name: Données du dernier calcul réussi
+        if: ${{ inputs.tache == 'voiture-rendu' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list --workflow profile.yml --status success --json databaseId,jobs --limit 20 \
+               --jq '.[].databaseId' | while read -r r; do
+                 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/artifacts" --jq '.artifacts[].name' | grep -qx cfd-data && { echo "$r"; break; }
+               done)
+          echo "calcul $id"
+          gh run download "$id" -n cfd-data -D live/cfd
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: |
+          pip install -r generator/requirements.txt playwright==1.65.2
+          python -m playwright install --with-deps chromium
+          cd generator/cfd3d && npm ci
+      - name: Rendu
+        run: python generator/render_cfd.py --data live/cfd --out live/cfd --summary data/cfd.json
+      - name: README (Cx, date et texte alternatif de la voiture)
+        run: python generator/readme_alt.py
+      - name: Test anti-fuite (avant toute publication)
+        env:
+          GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
+          PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
+        run: python tests/test_privacy.py
+      - name: Publication sur live-assets (cfd/), autres fichiers gardés
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          rm -f live/cfd/frames-*.png
+          git clone -q --depth 1 -b live-assets "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" la
+          rm -rf la/.git la/cfd && mkdir -p la/cfd && cp live/cfd/* la/cfd/
+          ls -lR la
+          cd la
+          git init -q -b live-assets
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "images du $(TZ=Europe/Paris date +%F), voiture comprise"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live-assets
+      - name: Commit (bot) des données de la voiture
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cfd.json README.md
+          git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
+          git commit -m "chore(voiture): données du calcul CFD"
           git push

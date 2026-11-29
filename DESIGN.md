@@ -132,7 +132,7 @@ Interdits :
 
 ## 6. Maquette du README
 
-Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, une tuile vedette en pleine largeur, puis deux tuiles côte à côte (`width="50%"`). Les tuiles sont bord à bord, sans espace : `align="top"`, et aucune espace ni retour à la ligne entre les deux balises `picture` d'une même rangée. Sur téléphone (390 px), les deux tuiles restent côte à côte, réduites à moitié.
+Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, la voiture en pleine largeur (pièce maîtresse), puis la capsule en pleine largeur. Images bord à bord, `align="top"`, une balise par ligne.
 
 ```
 ┌────────────────────────────────────────────────────────────┐  01 bannière 840×260 (SVG)
@@ -140,15 +140,15 @@ Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sou
 │ Wilson Sevou                         ( ( (●) ) )           │
 │━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
 └────────────────────────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────┐  vedette : capsule 1600×600
-│   (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞                   │  (WebP, live-assets)
-│ Capsule type Apollo · Mach · incidence · date              │  une ligne de légende
-├─────────────────────────────┬──────────────────────────────┤
-│  ╲▁▁ i     ◜◝  ◟◞           │   (  ◤▔▔◥                    │  aile 800×600 │ gros plan
-│ NACA 0012 · incidence · Re  │ Gros plan · choc · Mach      │  du choc 800×600
-└─────────────────────────────┴──────────────────────────────┘
-  ▸ Comment c'est calculé   (section dépliable : solveurs, validation Billig, code)
-  ( LinkedIn ↗ )            (bouton SVG, assets/linkedin-*.svg)
+┌────────────────────────────────────────────────────────────┐  voiture 1600×600 (WebP, live-assets/cfd)
+│        ≈≈≈≈≈≈≈≈≈≈≈≈╲▁▁▁▁▁▁╱≈≈≈≈≈≈≈≈≈≈                       │  lignes de courant OpenFOAM, version unique
+│     ≈≈≈≈≈≈≈≈≈ (●)▔▔▔▔▔▔(●) ≈≈≈≈                            │  (fond noir, clair comme sombre)
+├────────────────────────────────────────────────────────────┤
+│   (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞                   │  capsule 1600×600 (WebP, live-assets)
+│ Capsule type Apollo · Mach · incidence · date              │
+└────────────────────────────────────────────────────────────┘
+  ▸ Comment c'est calculé   (voiture, capsule, validation, crédits)
+  ( LinkedIn ↗ )
 ```
 
 - **Tuiles :** pas de cadre ni de coins arrondis (elles se touchent), pas de cartouche ni de bande de légende. Une seule ligne de légende, courte, en Plex Mono 26 (13 px à l'écran sur 840), `ink` à 82 % sur un fond translucide, en bas à gauche.
@@ -241,3 +241,24 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - **Légende :** une ligne : capsule type Apollo, Mach, incidence, date. Aucun logo, aucune mention d'agence spatiale. Méthode et validation sont dans la section dépliable du README.
 - **Gros plan :** même calcul, fenêtre de 2 D × 1,5 D autour du bouclier (de 0,85 D devant le nez à 1,15 D derrière), rendu séparé en 800 × 600. Une seule cote : le détachement du choc, sur la ligne amont qui passe par le nez. Pour que la paroi ne crée pas un faux saut de densité, la strioscopie lit l'état des cellules fantômes dans le solide.
 - **Fichiers :** WebP animés, vedette 1600 × 600 et gros plan 800 × 600, 24 images/s, 7 s, moins de 5 Mo chacun, encodés image par image. Qualité 50 ; au-delà de 4,9 Mo, nouveau rendu de la vue concernée à 40 puis 30.
+
+## 11. Pièce maîtresse : voiture en 3D, lignes de courant OpenFOAM
+
+### Calcul (à la demande, jamais la nuit)
+
+- **Géométrie :** DrivAer, voiture de recherche sans marque ni logo, jeu de données DrivAerML (N. Ashton et al., 2024, course 1), licence CC BY-SA 4.0. STL de 753 k triangles, décimé à 500 k pour le maillage et 120 k pour le rendu. Sol à z = −0,3176 m ; A_ref = 2,223 m², empattement 2,972 m (`geo_ref_1.csv`).
+- **Cas :** demi-voiture (plan de symétrie y = 0), 100 km/h, air ν = 1,5·10⁻⁵ m²/s (Re ≈ 8,7·10⁶ sur la longueur). Entrée à vitesse imposée, sortie à pression nulle, sol mobile à la vitesse de l'air, haut et côté glissants, roues fixes.
+- **Maillage :** snappyHexMesh, maille de base 0,32 m, carrosserie aux niveaux 4 à 5 (2 et 1 cm), trois boîtes de raffinement (niveaux 2, 3, 4) autour de la voiture et du sillage, sans couches de prisme (lois de paroi). 1,31 million de mailles pour la demi-voiture.
+- **Solveur :** simpleFoam (SIMPLEC), k-ω SST, lois de paroi, départ potentialFoam. Un garde-fou écrit l'état et arrête le solveur à 49 min, pour tenir le délai de 60 min.
+- **Sorties :** Cx et Cz (moyenne des 200 dernières itérations, comparés au Cx de DrivAerML), 396 graines de lignes de courant dans un plan amont (792 lignes avec le miroir), pression sur la carrosserie. Export compact sur `live-assets/cfd/`.
+- **Déclenchement :** tâche `voiture` du workflow `profile.yml` (lancement manuel). `voiture-essai` éprouve le pipeline sur un maillage grossier sans rien publier ; `voiture-rendu` refait seulement le rendu.
+
+### Rendu
+
+- three.js 0.187 dans Chromium (Playwright), image par image, suréchantillonnage ×2 (`generator/cfd3d/`, `generator/render_cfd.py`).
+- **Voiture :** noire vernie (`#12161E`, métal 0,6, rugosité 0,2, vernis), reflets d'un studio construit pour l'occasion (trois bandes lumineuses longues, sans lumière ponctuelle), pression en reflet très discret (teinte Cp à 8 %), ombre de contact douce.
+- **Lignes :** 0,9 px, opacité 0,7 ; seulement celles qui passent à moins de 13 cm de la carrosserie, et pas le long du flanc côté caméra (la carrosserie doit se lire). Couleur selon |U|/U∞ de 0,3 à 1,4 : bleu, cyan, vert, jaune, rouge.
+- **Impulsions :** une ligne sur trois ; elles avancent selon le temps de transit réel (∫ ds/|U|), deux motifs par boucle.
+- **Fond :** dégradé radial du bleu nuit `#17202F` au noir `#020306`, halo (bloom) réservé aux impulsions.
+- **Caméra :** trois quarts avant, orbite lente en aller-retour de ±10° : la boucle de 6 s (20 images/s) raccorde exactement.
+- **Fichier :** WebP 1600 × 600, moins de 5 Mo (qualité 45, puis 40, 35, 30 si besoin). Version unique, valable en clair comme en sombre.
