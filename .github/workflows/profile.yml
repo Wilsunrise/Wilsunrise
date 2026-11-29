@@ -1,12 +1,12 @@
 name: Profil quotidien
 
-# Chaque nuit : la capsule (Euler 2D, avec le gros plan du choc) et l'aile (LBM) sont
-# calculées en parallèle, puis publiées.
+# Chaque nuit : la capsule (Euler 2D) est calculée puis publiée. L'aile (generator/flow.py)
+# n'est plus affichée ni calculée ; son générateur reste dans le dépôt.
 # - Les WebP du jour vont sur la branche live-assets, réécrite à chaque fois : un seul
 #   commit, sans historique. Ils n'alourdissent jamais main.
 # - Sur main, au plus un petit commit du bot par jour (run planifié) : bannière SVG,
 #   data/*.json, README (paramètre ?v=date des images, textes alternatifs, valeurs du jour).
-# Délai maximal : 30 min pour chaque calcul (en parallèle) + 10 min de publication = 40 min.
+# Délai maximal : 30 min de calcul + 10 min de publication = 40 min.
 # Les commits sont signés github-actions[bot] : ils ne comptent pas dans le graphe de Wilson.
 #
 # La voiture (calcul OpenFOAM, rendu three.js) ne tourne jamais la nuit : seulement à la main,
@@ -60,30 +60,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  flow:
-    name: Aile (LBM D2Q9)
-    if: ${{ github.event_name == 'schedule' || inputs.tache == 'profil' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r generator/requirements.txt
-      - run: python generator/flow.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: flow
-          path: |
-            live/
-            data/flow.json
-          if-no-files-found: error
-          retention-days: 3
-
   publish:
     name: Publication
-    needs: [reentry, flow]
+    needs: [reentry]
     if: ${{ github.event_name == 'schedule' || inputs.tache == 'profil' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -227,7 +206,14 @@ jobs:
           python -m playwright install --with-deps chromium
           cd generator/cfd3d && npm ci
       - name: Rendu
-        run: python generator/render_cfd.py --data live/cfd --out live/cfd
+        run: python generator/render_cfd.py --data live/cfd --out live/cfd --summary data/cfd.json
+      - name: README (Cx, date et texte alternatif de la voiture)
+        run: python generator/readme_alt.py
+      - name: Test anti-fuite (avant toute publication)
+        env:
+          GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
+          PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
+        run: python tests/test_privacy.py
       - name: Publication sur live-assets (cfd/), autres fichiers gardés
         env:
           TOKEN: ${{ github.token }}
@@ -243,3 +229,11 @@ jobs:
           git add -A
           git commit -q -m "images du $(TZ=Europe/Paris date +%F), voiture comprise"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live-assets
+      - name: Commit (bot) des données de la voiture
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cfd.json README.md
+          git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
+          git commit -m "chore(voiture): données du calcul CFD"
+          git push

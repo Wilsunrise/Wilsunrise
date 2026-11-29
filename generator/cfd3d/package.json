@@ -1,0 +1,8 @@
+{
+  "name": "wilsunrise-cfd3d",
+  "private": true,
+  "description": "Scène three.js de la voiture (lignes de courant OpenFOAM), rendue image par image par generator/render_cfd.py",
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

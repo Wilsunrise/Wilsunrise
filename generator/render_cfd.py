@@ -1,0 +1,166 @@
+"""Rend la voiture et ses lignes de courant (generator/cfd3d/) image par image, puis encode.
+
+Même principe que render3d.py (branche test/3d-render) : pas de temps réel, chaque image est
+calculée à un instant fixe u ∈ [0, 1) de la boucle, la page three.js rend dans Chromium headless
+(Playwright) avec un suréchantillonnage ×2, puis l'image est réduite et encodée en WebP.
+
+Boucle raccord exacte : la caméra fait un aller-retour (cosinus) et les impulsions lumineuses
+avancent d'un nombre entier de motifs par boucle : l'image n est l'image 0.
+
+Une seule version (fond noir), valable en clair comme en sombre.
+
+Prérequis : cd generator/cfd3d && npm ci   (three.js, version fixée)
+Usage : python generator/render_cfd.py --data DIR --out DIR [--still 0 0.33 0.66] [--set clé=valeur …]
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import io
+import json
+import mimetypes
+import time
+from pathlib import Path
+
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+SCENE = ROOT / "generator" / "cfd3d"
+HOST = "http://cfd.local/"
+
+# Réglages de la scène (unités : mètres, degrés). Modifiables par --set pour les essais.
+LOOK = {
+    "bg": "#020306", "glow": "#17202f", "glowX": 1.0, "glowY": 0.55, "floor": "#24314a", "floorRadius": 3.0,
+    "shadow": 0.85,
+    "carColor": "#12161e", "cpTint": 0.08, "metal": 0.6, "rough": 0.2, "crease": 40,
+    "env": 1.0, "envCar": 1.0, "stripTop": 1.4, "stripSide": 1.2, "stripLow": 1.6, "key": 0.0, "rim": 0.0,
+    "exposure": 1.05,
+    "every": 1, "nearCar": 0.13, "sideCut": 0.45, "lineWidth": 0.9, "lineOpacity": 0.7, "additive": False,
+    "lineBase": 0.62, "vMin": 0.3, "vMax": 1.4,
+    "pulseSpacing": 4.0, "pulseWidth": 0.05, "pulseCycles": 2, "pulseGain": 1.6, "pulseWhite": 0.3, "pulseEvery": 3,
+    "bloom": 0.45, "bloomRadius": 0.3, "bloomThreshold": 0.92,
+    "fov": 28, "camAz": 215, "camSwing": 10, "camEl": 15, "camDist": 7.4, "target": [1.55, 0.2, 0.0],
+}
+
+
+def serve(data: Path):
+    def handler(route):
+        rel = route.request.url.removeprefix(HOST).split("?")[0]
+        base = SCENE
+        if rel.startswith("data/"):
+            base, rel = data, rel.removeprefix("data/")
+        path = (base / rel).resolve()
+        if base.resolve() not in path.parents or not path.is_file():
+            return route.fulfill(status=404, body="")
+        ctype = "text/javascript" if path.suffix == ".js" else (mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        route.fulfill(status=200, body=path.read_bytes(), headers={"content-type": ctype})
+    return handler
+
+
+def render(data: Path, look: dict, times: list[float], width: int, height: int, scale: int) -> list[Image.Image]:
+    opts = look | {"width": width, "height": height, "scale": scale}
+    out = []
+    t0 = time.perf_counter()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist",
+                                          "--enable-unsafe-swiftshader"])
+        page = browser.new_page(viewport={"width": width, "height": height})
+        page.on("console", lambda m: m.type in ("error", "warning") and print("  [page]", m.text))
+        page.on("pageerror", lambda e: print("  [page error]", e))
+        page.route(HOST + "**", serve(data))
+        page.goto(HOST + "scene.html")
+        page.wait_for_function("window.ready === true")
+        info = page.evaluate("o => window.setup(o)", opts)
+        print(f"  scène : {info['kept']}/{info['total']} lignes gardées, {info['lines']} segments, {info['verts']} sommets ; WebGL :",
+              page.evaluate("""() => { const g = document.createElement('canvas').getContext('webgl2');
+                const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; }"""))
+        for k, u in enumerate(times):
+            url = page.evaluate("u => window.renderFrame(u)", u)
+            im = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
+            out.append(im.resize((width, height), Image.LANCZOS))     # une image à la fois en mémoire de rendu
+            if k % 24 == 0:
+                print(f"  image {k + 1}/{len(times)}  {time.perf_counter() - t0:.0f} s", flush=True)
+        browser.close()
+    return out
+
+
+def durations(n: int, fps: int) -> list[int]:
+    return [round((i + 1) * 1000 / fps) - round(i * 1000 / fps) for i in range(n)]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", type=Path, required=True, help="dossier de cfd.json, cfd-car.bin, cfd-lines.bin")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--seconds", type=float, default=6)
+    ap.add_argument("--fps", type=int, default=20)
+    ap.add_argument("--width", type=int, default=1600)
+    ap.add_argument("--height", type=int, default=600)
+    ap.add_argument("--scale", type=int, default=2)
+    ap.add_argument("--quality", type=int, default=45)
+    ap.add_argument("--still", type=float, nargs="*", help="images fixes à ces instants u (essai), pas de WebP")
+    ap.add_argument("--set", nargs="*", default=[], help="réglages : clé=valeur (JSON)")
+    ap.add_argument("--summary", type=Path, help="écrit aussi le résumé du README (data/cfd.json)")
+    args = ap.parse_args()
+
+    look = dict(LOOK)
+    for kv in args.set:
+        k, v = kv.split("=", 1)
+        look[k] = json.loads(v) if v[:1] in "[{-0123456789.tf" else v
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.still is not None:
+        for u, im in zip(args.still, render(args.data, look, args.still, args.width, args.height, args.scale)):
+            im.save(args.out / f"still-{u:.2f}.png")
+        return
+    n = round(args.seconds * args.fps)
+    t0 = time.perf_counter()
+    ims = render(args.data, look, [k / n for k in range(n)], args.width, args.height, args.scale)
+    t_render = time.perf_counter() - t0
+    path = args.out / "cfd-car.webp"
+    for q in (args.quality, 40, 35, 30):
+        ims[0].save(path, save_all=True, append_images=ims[1:], duration=durations(n, args.fps), loop=0,
+                    quality=q, method=4)
+        if path.stat().st_size <= 4.9e6:
+            break
+        print(f"WebP {path.stat().st_size / 1e6:.2f} Mo à la qualité {q} : plus compressé")
+    meta_p = args.data / "cfd.json"
+    meta = json.loads(meta_p.read_text()) if meta_p.exists() else {}
+    meta["render"] = {"frames": n, "fps": args.fps, "seconds": args.seconds, "webp_bytes": path.stat().st_size,
+                      "webp_quality": q, "render_seconds": round(t_render, 1), "look": look}
+    (args.out / "cfd.json").write_text(json.dumps(meta))
+    print(f"{path}  {path.stat().st_size / 1e6:.2f} Mo (qualité {q}) ; rendu {t_render:.0f} s")
+    if args.summary and meta.get("coeffs"):
+        write_summary(meta, args.summary)
+
+
+def write_summary(meta: dict, path: Path) -> None:
+    """Résumé pour le README (data/cfd.json sur main) : sans les tableaux de positions."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    c, case = meta["coeffs"], meta["case"]
+    cx = c["cd"]
+    fr = lambda x, n: f"{x:.{n}f}".replace(".", ",")
+    s = {
+        "date": datetime.now(ZoneInfo("Europe/Paris")).date().isoformat(),
+        "geometry": meta["geometry"], "u_inf_kmh": round(case["u_inf"] * 3.6, 1),
+        "reynolds_length": round(case["reynolds_l"]), "cells_half_model": meta["cells_half_model"],
+        "iterations": c["iterations"], "cx": round(cx, 4), "cx_std_last": round(c["cd_std_last"], 4),
+        "cz": round(c["cl"], 4), "cx_ref_drivaerml": case["cd_ref_drivaerml"],
+        "cx_gap_pct": round((cx - case["cd_ref_drivaerml"]) / case["cd_ref_drivaerml"] * 100, 1),
+        "mesh_seconds": meta.get("run", {}).get("mesh_seconds"), "solve_seconds": meta.get("run", {}).get("solve_seconds"),
+        "lines_total": meta["lines"]["count"], "webp_bytes": meta["render"]["webp_bytes"],
+        "loop_seconds": meta["render"]["seconds"], "fps": meta["render"]["fps"],
+    }
+    s["alt"] = (f"Calcul OpenFOAM de l'écoulement autour d'une voiture DrivAer à 100 km/h : lignes de courant "
+                f"colorées par la vitesse, du bleu (air ralenti) au rouge (air accéléré), autour d'une carrosserie "
+                f"noire vue de trois quarts ; Cx calculé {fr(cx, 3)}.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"{path} : Cx {fr(cx, 3)}")
+
+
+if __name__ == "__main__":
+    main()
