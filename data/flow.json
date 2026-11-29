@@ -1,0 +1,28 @@
+{
+ "date": "2026-11-29",
+ "profile": "NACA 0012",
+ "alpha_deg": 18.79,
+ "reynolds": 600,
+ "lattice": "D2Q9",
+ "grid": [
+  800,
+  300
+ ],
+ "chord_cells": 110,
+ "u0": 0.08,
+ "tau": 0.544,
+ "steps": 36321,
+ "period_steps": 2124.0,
+ "periods": 2,
+ "loop_steps": 4260,
+ "frames": 168,
+ "fps": 24,
+ "seam_pct_u0": 0.54,
+ "frame_step_pct_u0": 0.58,
+ "sim_seconds": 279.4,
+ "alt": "Simulation numérique de l'écoulement autour d'un profil NACA 0012 à 18,8° d'incidence, Reynolds 600, méthode de Boltzmann sur réseau D2Q9 : allée de tourbillons de Kármán dans le sillage. Vorticité en bleu (sens horaire) et en orange (sens anti-horaire), traceurs advectés. Calcul du 29.11.2026.",
+ "webp_quality": 45,
+ "webp_light_bytes": 3526076,
+ "webp_dark_bytes": 4359776,
+ "render_seconds": 56.2
+}
