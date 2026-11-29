@@ -46,6 +46,9 @@ jobs:
       - name: Cartes
         run: python generator/cards.py
 
+      - name: Ville
+        run: python generator/city.py
+
       - name: Test anti-fuite (avant tout commit)
         env:
           GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
