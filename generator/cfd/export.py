@@ -1,15 +1,16 @@
-"""Exporte le calcul OpenFOAM de la voiture en fichiers compacts, pour le rendu three.js.
+"""Exporte un calcul OpenFOAM (voiture ou avion) en fichiers compacts, pour le rendu three.js.
 
-Entrées : le cas calculé (postProcessing/) et le maillage de rendu décimé (prepare.py).
-Sorties (dossier de sortie, publié sur la branche live-assets, sous cfd/) :
-- cfd-lines.bin : lignes de courant, rééchantillonnées à pas constant (3 cm), miroir y → −y
-  compris ; par point : x, y, z (float32) puis |U|/U∞ (float16) ;
-- cfd-car.bin : carrosserie décimée : sommets (float32 × 3), faces (uint32 × 3), Cp aux
+Entrées : le cas calculé (postProcessing/) et le maillage de rendu décimé (prepare.py, plane.py).
+Sorties (dossier de sortie, publié sur la branche live-assets, sous cfd/) ; noms par défaut, ceux
+de la voiture (avion : --prefix plane --body body --patch plane) :
+- cfd-lines.bin : lignes de courant, rééchantillonnées à pas constant (--step), orientées dans le
+  sens de l'écoulement, miroir y → −y compris ; par point : x, y, z (float32) puis |U|/U∞ (float16) ;
+- cfd-car.bin : surface décimée : sommets (float32 × 3), faces (uint32 × 3), Cp aux
   sommets (float16) ;
-- cfd.json : tailles et décalages des tableaux, Cx (moyenne des 200 dernières itérations),
+- cfd.json : tailles et décalages des tableaux, Cx et Cz (moyenne des 200 dernières itérations),
   maillage, temps de calcul, références.
 
-Usage : python generator/cfd/export.py <cas> <dossier de sortie> [--meta cfd-out]
+Usage : python generator/cfd/export.py <cas> <dossier de sortie> [--meta cfd-out] [--prefix …]
 """
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ from pathlib import Path
 
 import numpy as np
 
-STEP = 0.03          # pas de rééchantillonnage des lignes (m)
-X_END = 4.0          # on coupe les lignes à 4 m derrière la voiture
+STEP = 0.03          # pas de rééchantillonnage des lignes (m), voiture
+X_END = 4.0          # on coupe les lignes à 4 m derrière la voiture (sauf x_end dans case.json)
 
 
 def read_coeffs(case: Path) -> dict:
@@ -125,8 +126,8 @@ def resample(p: np.ndarray, s: np.ndarray, step: float) -> tuple[np.ndarray, np.
     return np.stack([np.interp(t, d, p[:, c]) for c in range(3)], 1), np.interp(t, d, s)
 
 
-def read_raw_surface(case: Path) -> tuple[np.ndarray, np.ndarray]:
-    files = [f for f in case.glob("postProcessing/surfaces/*/**/*.raw") if "p" in f.stem or f.parent.name == "car"]
+def read_raw_surface(case: Path, patch: str) -> tuple[np.ndarray, np.ndarray]:
+    files = [f for f in case.glob("postProcessing/surfaces/*/**/*.raw") if patch in f.stem or f.parent.name == patch]
     if not files:
         raise SystemExit("pression de surface (.raw) introuvable")
     f = sorted(files)[-1]
@@ -139,32 +140,44 @@ def main() -> None:
     ap.add_argument("case", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--meta", type=Path, default=Path("cfd-out"))
+    ap.add_argument("--prefix", default="cfd", help="préfixe des fichiers de sortie")
+    ap.add_argument("--body", default="car", help="nom de la surface dans le fichier de sortie")
+    ap.add_argument("--patch", help="patch OpenFOAM de la surface (par défaut : --body)")
+    ap.add_argument("--step", type=float, default=STEP, help="pas de rééchantillonnage des lignes (m)")
     args = ap.parse_args()
+    patch = args.patch or args.body
     from scipy.spatial import cKDTree
 
     case_info = json.loads((args.meta / "case.json").read_text())
     U = case_info["u_inf"]
-    xmax = case_info["bbox"][1][0]
+    x_end = case_info.get("x_end", case_info["bbox"][1][0] + X_END)
     coeffs = read_coeffs(args.case)
     print(f"Cx = {coeffs['cd']:.4f} (écart-type des dernières itérations {coeffs['cd_std_last']:.4f}), "
           f"Cz = {coeffs['cl']:.4f}, {coeffs['iterations']} itérations")
 
-    # lignes de courant
-    vtks = sorted(args.case.glob("postProcessing/**/streamLines/*/*.vt[kp]"))
+    # lignes de courant : une ou plusieurs fonctions (streamLines, streamLinesCore…), dernier instant de chacune
+    vtks = sorted(args.case.glob("postProcessing/**/streamLines*/*/*.vt[kp]"))
     print("lignes de courant :", [str(p.relative_to(args.case)) for p in vtks])
     if not vtks:
         raise SystemExit("aucun fichier de lignes de courant")
-    reader = read_vtp_lines if vtks[-1].suffix == ".vtp" else read_vtk_lines
-    pts, lines, Uv = reader(vtks[-1])
-    speed = np.linalg.norm(Uv, axis=1) / U
+    last = {}
+    for p in vtks:                                   # …/<fonction>/<instant>/<fichier>
+        last[p.parent.parent] = p
+    tracks = []
+    for p in last.values():
+        reader = read_vtp_lines if p.suffix == ".vtp" else read_vtk_lines
+        pts, lines, Uv = reader(p)
+        tracks += [(pts[idx], Uv[idx]) for idx in lines if len(idx) > 1]
     out_p, out_s, offsets = [], [], [0]
-    for idx in lines:
-        p, s = pts[idx], speed[idx]
-        keep = p[:, 0] <= xmax + X_END
+    for p, u in tracks:
+        if (np.diff(p, axis=0) * u[1:]).sum() < 0:   # ligne suivie vers l'amont : on la remet dans le sens de l'air
+            p, u = p[::-1], u[::-1]
+        s = np.linalg.norm(u, axis=1) / U
+        keep = p[:, 0] <= x_end
         if not keep.all():
             cut = int(np.argmin(keep))
             p, s = p[:cut], s[:cut]
-        p, s = resample(p, s, STEP)
+        p, s = resample(p, s, args.step)
         if not len(p):
             continue
         for mirror in (1, -1):                       # demi-domaine : symétrie y → −y
@@ -178,29 +191,29 @@ def main() -> None:
     # carrosserie : maillage de rendu + Cp au sommet (face d'échantillonnage la plus proche)
     rm = np.load(args.meta / "render_mesh.npz")
     v, f = rm["v"], rm["f"]
-    fc, pk = read_raw_surface(args.case)
+    fc, pk = read_raw_surface(args.case, patch)
     cp = pk / (0.5 * U * U)
     tree = cKDTree(fc)
     _, nn = tree.query(np.c_[v[:, 0], np.abs(v[:, 1]), v[:, 2]], k=4)
     cpv = cp[nn].mean(1).astype(np.float16)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "cfd-lines.bin").write_bytes(P.tobytes() + S.tobytes())
-    (args.out / "cfd-car.bin").write_bytes(v.astype(np.float32).tobytes() + f.astype(np.uint32).tobytes()
+    (args.out / f"{args.prefix}-lines.bin").write_bytes(P.tobytes() + S.tobytes())
+    (args.out / f"{args.prefix}-{args.body}.bin").write_bytes(v.astype(np.float32).tobytes() + f.astype(np.uint32).tobytes()
                                            + cpv.tobytes())
     run = json.loads((args.case / "run.json").read_text()) if (args.case / "run.json").exists() else {}
     cells_txt = (args.case / "mesh_cells.txt").read_text() if (args.case / "mesh_cells.txt").exists() else ""
     m = re.search(r"cells:\s*(\d+)", cells_txt)
     meta = {
-        "lines": {"count": len(offsets) - 1, "points": int(len(P)), "offsets": offsets, "step_m": STEP},
-        "car": {"vertices": int(len(v)), "faces": int(len(f))},
+        "lines": {"count": len(offsets) - 1, "points": int(len(P)), "offsets": offsets, "step_m": args.step},
+        "body": {"vertices": int(len(v)), "faces": int(len(f))},
         "coeffs": coeffs, "cells_half_model": int(m.group(1)) if m else None,
         "case": case_info, "run": run,
         "speed_range": [float(S.min()), float(S.max())], "cp_range": [float(cpv.min()), float(cpv.max())],
-        "geometry": "DrivAer (DrivAerML, run 1), N. Ashton et al., CC BY-SA 4.0",
+        "geometry": case_info.get("geometry", "DrivAer (DrivAerML, run 1), N. Ashton et al., CC BY-SA 4.0"),
     }
-    (args.out / "cfd.json").write_text(json.dumps(meta))
-    print(f"lignes : {meta['lines']['count']} ({len(P)} points) ; carrosserie : {len(v)} sommets, {len(f)} faces ; "
+    (args.out / f"{args.prefix}.json").write_text(json.dumps(meta))
+    print(f"lignes : {meta['lines']['count']} ({len(P)} points) ; surface : {len(v)} sommets, {len(f)} faces ; "
           f"Cp {meta['cp_range']} ; mailles (demi-modèle) {meta['cells_half_model']}")
     for p in sorted(args.out.iterdir()):
         print(f"  {p.name}  {p.stat().st_size / 1e6:.2f} Mo")
