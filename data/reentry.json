@@ -37,7 +37,7 @@
     96
    ],
    "steps": 2182,
-   "seconds": 6.9,
+   "seconds": 8.3,
    "standoff_over_r": 0.457,
    "billig_over_r": 0.4289,
    "gap_pct": 6.57,
@@ -52,7 +52,7 @@
     192
    ],
    "steps": 4671,
-   "seconds": 52.9,
+   "seconds": 73.2,
    "standoff_over_r": 0.442,
    "billig_over_r": 0.4289,
    "gap_pct": 3.07,
@@ -62,18 +62,18 @@
   }
  ],
  "billig_gap_pct": 3.07,
- "sim_seconds": 488.5,
- "render_seconds": 49.8,
- "peak_rss_mb": 377,
+ "sim_seconds": 611.2,
+ "render_seconds": 57.9,
+ "peak_rss_mb": 379,
  "webp_quality": {
   "reentry": 50,
   "shock": 50
  },
  "webp_bytes": {
-  "reentry-light": 2234120,
-  "reentry-dark": 2480150,
+  "reentry-light": 2234116,
+  "reentry-dark": 2480114,
   "shock-light": 539794,
-  "shock-dark": 548646
+  "shock-dark": 548648
  },
  "frames": 168,
  "fps": 24,
