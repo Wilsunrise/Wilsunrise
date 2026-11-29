@@ -393,6 +393,7 @@ def main() -> None:
     ap.add_argument("--render-mesh", type=Path, default=Path("cfd-out/render_mesh.npz"))
     args = ap.parse_args()
 
+    args.case.mkdir(parents=True, exist_ok=True)
     stl = args.stl or args.case.parent / "drivaer_1.stl"
     if not stl.exists():
         print("téléchargement de la géométrie DrivAerML (run 1)", flush=True)
