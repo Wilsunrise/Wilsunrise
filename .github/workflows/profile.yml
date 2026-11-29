@@ -1,11 +1,14 @@
 name: Profil quotidien
 
-# Bannière (données solaires) et cartes (agrégats GitHub), puis test anti-fuite.
+# Bannière (datée du jour) et simulation LBM de l'écoulement autour d'un profil NACA
+# (incidence tirée de la date), puis test anti-fuite.
 # Un seul commit du bot par jour, et seulement si une image ou les données ont changé.
+# Les cartes de statistiques (fetch_github, cards, city) ne sont plus lancées : leurs
+# générateurs restent dans le dépôt pour l'instant, mais le README ne les affiche plus.
 
 on:
   schedule:
-    - cron: "15 2 * * *"   # chaque nuit, avant l'aube à Bidart
+    - cron: "15 2 * * *"   # chaque nuit
   workflow_dispatch:
 
 permissions:
@@ -18,6 +21,7 @@ concurrency:
 jobs:
   profile:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,29 +31,13 @@ jobs:
           python-version: "3.12"
       - run: pip install -r generator/requirements.txt
 
-      # Cache sha -> lignes modifiées par langage (ni nom de dépôt ni message).
-      - uses: actions/cache@v4
-        with:
-          path: .cache
-          key: commit-langs-v2-${{ github.run_id }}
-          restore-keys: commit-langs-v2-
-
       - name: Bannière
         run: python generator/banner.py
 
-      - name: Collecte (agrégats seulement)
-        env:
-          GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
-          PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
-        run: python generator/fetch_github.py
+      - name: Simulation (LBM D2Q9, quelques minutes de calcul)
+        run: python generator/flow.py
 
-      - name: Cartes
-        run: python generator/cards.py
-
-      - name: Ville
-        run: python generator/city.py
-
-      - name: Textes alternatifs du README (repris des <title> des SVG)
+      - name: Textes alternatifs du README (<title> des SVG, data/*.json des WebP)
         run: python generator/readme_alt.py
 
       - name: Test anti-fuite (avant tout commit)
