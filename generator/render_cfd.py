@@ -48,12 +48,14 @@ LOOK = {
 }
 
 # Avion (NASA CRM, symétrisé) : même style ; pas de sol, échelle × 15 environ, vue de trois-quarts
-# arrière en légère plongée, toutes les lignes gardées (les graines visent déjà le tourbillon et l'extrados).
+# arrière en légère plongée (orbite de 6° à 30° derrière l'avion, 13° au-dessus). Lignes du tourbillon
+# (bout d'aile) gardées si elles font au moins un demi-tour autour du cœur ; les autres lignes s'arrêtent
+# 14 m derrière le bord de fuite, en fondu.
 LOOK_PLANE = LOOK | {
     "ground": None, "files": {"meta": "plane.json", "body": "plane-body.bin", "lines": "plane-lines.bin"},
-    "nearCar": 0, "sideCut": None, "glowX": 1.0, "glowY": 0.5,
-    "cometSpacing": 18, "cometTail": 0.12,
-    "fov": 28, "camAz": 32, "camSwing": 12, "camEl": 20, "fill": 0.66, "target": [42.0, 5.0, 0.0],
+    "nearCar": 0, "sideCut": None, "coreLead": 3.0, "wakeCut": 14, "fade": 10, "minTurns": 0.5, "glowX": 1.0, "glowY": 0.5,
+    "cometSpacing": 18, "cometTail": 0.12, "cometGain": 1.4,
+    "fov": 28, "camAz": 18, "camSwing": 12, "camEl": 13, "fill": 0.74, "target": [55.0, 5.0, -3.0],
     "near": 1.0, "far": 2000, "distGuess": 150,
 }
 PIECES = {   # réglages, nom du WebP, méta du calcul
@@ -76,8 +78,44 @@ def serve(data: Path):
     return handler
 
 
+def vortex_turns(data: Path, files: dict) -> tuple[list[int], list[float]]:
+    """Avion : pour chaque ligne qui traverse le sillage du bout d'aile, nombre de tours autour du cœur.
+
+    Le cœur est estimé tranche par tranche (pas de 2 m en x) comme la médiane des points de ces lignes,
+    en |y| (les deux moitiés symétriques comptent ensemble). Renvoie (indices des lignes, tours).
+    """
+    import numpy as np
+
+    meta = json.loads((data / files["meta"]).read_text())
+    lm, n, off = meta["case"]["landmarks"], meta["lines"]["points"], meta["lines"]["offsets"]
+    P = np.fromfile(data / files["lines"], np.float32, n * 3).reshape(-1, 3).astype(float)
+    P[:, 1] = np.abs(P[:, 1])
+    b, xt = lm["semispan"], lm["tip_te"][0]
+    lines = [P[off[i]:off[i + 1]] for i in range(len(off) - 1)]
+    in_wake = lambda p: (p[:, 0] > xt) & (p[:, 1] > b - 4) & (p[:, 1] < b + 2)
+    tip = [i for i, p in enumerate(lines) if in_wake(p).sum() > 50]
+    xs = np.arange(xt + 1, xt + 36, 2.0)
+    pts = np.concatenate([lines[i] for i in tip])
+    core = np.array([np.median(pts[np.abs(pts[:, 0] - x) < 0.5][:, 1:], axis=0) for x in xs])
+    turns = []
+    for i in tip:
+        q = lines[i][(lines[i][:, 0] > xs[0]) & (lines[i][:, 0] < xs[-1])]
+        if len(q) < 10:
+            turns.append(0.0)
+            continue
+        cy, cz = np.interp(q[:, 0], xs, core[:, 0]), np.interp(q[:, 0], xs, core[:, 1])
+        a = np.unwrap(np.arctan2(q[:, 2] - cz, q[:, 1] - cy))
+        turns.append(float(abs(a[-1] - a[0]) / (2 * np.pi)))
+    return tip, turns
+
+
 def render(data: Path, look: dict, times: list[float], width: int, height: int, scale: int) -> list[Image.Image]:
     opts = look | {"width": width, "height": height, "scale": scale}
+    if look.get("minTurns"):                  # avion : lignes du bout d'aile qui ne s'enroulent pas, masquées
+        tip, turns = vortex_turns(data, look["files"])
+        opts["hideLines"] = [i for i, t in zip(tip, turns) if t < look["minTurns"]]
+        print(f"  tourbillon : {len(tip)} lignes dans le sillage du bout d'aile, {len(tip) - len(opts['hideLines'])} "
+              f"gardées (≥ {look['minTurns']} tour) ; tours : max {max(turns):.1f}")
     out = []
     t0 = time.perf_counter()
     with sync_playwright() as p:
@@ -184,9 +222,6 @@ def write_summary(meta: dict, path: Path) -> None:
     print(f"{path} : Cx {fr(cx, 3)}")
 
 
-if __name__ == "__main__":
-    main()
-
 
 def write_summary_plane(meta: dict, path: Path) -> None:
     """Résumé de l'avion pour le README (data/plane.json sur main) : sans les tableaux."""
@@ -214,3 +249,7 @@ def write_summary_plane(meta: dict, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{path} : Cz {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}")
+
+
+if __name__ == "__main__":
+    main()

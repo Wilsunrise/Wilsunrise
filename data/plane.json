@@ -1,0 +1,20 @@
+{
+ "date": "2026-11-29",
+ "geometry": "NASA Common Research Model, aile-fuselage (DPW4_wb_no_tail_v03), NASA",
+ "u_inf_ms": 80.0,
+ "u_inf_kmh": 288,
+ "alpha_deg": 8.0,
+ "reynolds_cref": 37361707,
+ "cells_half_model": 1415357,
+ "iterations": 1271,
+ "cz": 0.788,
+ "cx": 0.0567,
+ "cx_std_last": 0.0,
+ "mesh_seconds": 210,
+ "solve_seconds": 2670,
+ "lines_total": 482,
+ "webp_bytes": 2816788,
+ "loop_seconds": 6,
+ "fps": 15,
+ "alt": "Calcul OpenFOAM de l'écoulement autour d'un avion de ligne de recherche (NASA Common Research Model, aile et fuselage) au décollage, 288 km/h, incidence 8° : vu de trois-quarts arrière, les lignes de courant s'enroulent en spirale derrière chaque bout d'aile (tourbillons marginaux) et filent sur l'extrados, colorées du bleu (air lent) au rouge (air rapide), parcourues de traînées lumineuses à la vitesse locale de l'air ; Cz calculé 0,79, Cx 0,057."
+}

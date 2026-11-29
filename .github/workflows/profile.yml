@@ -266,7 +266,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh run list --workflow profile.yml --status success --json databaseId --limit 30 \
+          # tout run dont le calcul a réussi a l'artefact plane-data, même si son rendu a échoué
+          id=$(gh run list --workflow profile.yml --status completed --json databaseId --limit 30 \
                --jq '.[].databaseId' | while read -r r; do
                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/artifacts" --jq '.artifacts[].name' | grep -qx plane-data && { echo "$r"; break; }
                done)

@@ -145,29 +145,70 @@ function buildLines(meta, buf, carRaw) {
   // on garde les lignes qui passent près de la carrosserie (et une sur `every`)
   const near = O.nearCar > 0 ? nearCarTest(carRaw, O.nearCar, O.nearGrid ?? 0.05) : () => true;
   const sideCut = O.sideCut ?? Infinity;
-  const keep = [];
+  const keep = [], hidden = new Set(O.hideLines || []);   // hideLines : lignes écartées par render_cfd.py
   for (let l = 0; l < nl; l++) {
-    if (l % O.every !== 0) continue;
+    if (l % O.every !== 0 || hidden.has(l)) continue;
     let ok = false, ySum = 0;
     for (let i = offs[l]; i < offs[l + 1] && !ok; i += 2) ok = near(P[3 * i], P[3 * i + 1], P[3 * i + 2]);
     for (let i = offs[l]; i < offs[l + 1]; i++) ySum += P[3 * i + 1];
     // flanc côté caméra (y > sideCut en moyenne) : laissé libre pour que la carrosserie se lise
     if (ok && ySum / (offs[l + 1] - offs[l]) <= sideCut) keep.push(l);
   }
+  // lignes du cœur du tourbillon (avion) : suivies vers l'amont jusqu'à l'entrée du domaine, elles
+  // forment un faisceau serré ; on ne les montre qu'à partir de coreLead mètres avant le bout d'aile.
+  // On les reconnaît à leur départ, loin en amont du nez (les autres graines partent près de l'avion).
+  const start = new Int32Array(nl + 1);
+  for (let l = 0; l <= nl; l++) start[l] = offs[l];
+  if (O.coreLead != null && meta.case && meta.case.landmarks) {
+    const xFar = meta.case.bbox[0][0] - 10, xFrom = meta.case.landmarks.tip_le[0] - O.coreLead;
+    for (const l of keep) {
+      if (P[3 * offs[l]] >= xFar) continue;
+      let i = offs[l];
+      while (i < offs[l + 1] - 2 && P[3 * i] < xFrom) i++;
+      start[l] = i;
+    }
+  }
+  // fin des lignes (avion) : celles qui ne passent pas par le bout d'aile s'arrêtent wakeCut mètres derrière
+  // le bord de fuite du bout d'aile ; les lignes du tourbillon vont jusqu'au bout. Les deux s'éteignent en
+  // fondu sur `fade` mètres. vis[i] : poids d'affichage de chaque point (1 = plein).
+  const end = new Int32Array(nl + 1), vis = new Float32Array(np).fill(1);
+  for (let l = 0; l <= nl; l++) end[l] = l < nl ? offs[l + 1] : 0;
+  if (O.wakeCut != null && meta.case && meta.case.landmarks) {
+    const b = meta.case.landmarks.semispan, xt = meta.case.landmarks.tip_te[0];
+    for (const l of keep) {
+      let tip = false;
+      for (let i = start[l]; i < offs[l + 1] && !tip; i++) {
+        const ay = Math.abs(P[3 * i + 1]);
+        tip = P[3 * i] > xt && ay > b - 4 && ay < b + 2;
+      }
+      const xCut = tip ? Infinity : xt + O.wakeCut;
+      let e = start[l] + 2;
+      while (e < offs[l + 1] && P[3 * e] <= xCut) e++;
+      end[l] = e;
+      let s = 0;
+      for (let i = e - 1; i > start[l]; i--) {     // fondu depuis la fin, en longueur parcourue
+        vis[i] = Math.min(s / O.fade, 1) ** 1.5;
+        s += Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]);
+        if (s > O.fade) break;
+      }
+    }
+  }
   let nseg = 0;
-  for (const l of keep) nseg += offs[l + 1] - offs[l] - 1;
+  for (const l of keep) nseg += end[l] - start[l] - 1;
   const seg = new Float32Array(nseg * 6);
   const speedA = new Float32Array(nseg * 2), tauA = new Float32Array(nseg * 2), phase = new Float32Array(nseg);
+  const visA = new Float32Array(nseg * 2);
   let k = 0;
   keep.forEach((l, n) => {
     let tau = 0;
     const ph = (n * 0.618034) % 1;                       // décalage par ligne : comètes jamais alignées
-    for (let i = offs[l]; i < offs[l + 1] - 1; i++) {
+    for (let i = start[l]; i < end[l] - 1; i++) {
       const a = i, b = i + 1;
       const ds = Math.hypot(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]);
       const t1 = tau + ds / Math.max(0.5 * (S[a] + S[b]), 0.05);   // temps de transit × U∞ (m)
       seg.set([P[3 * a], P[3 * a + 2], -P[3 * a + 1], P[3 * b], P[3 * b + 2], -P[3 * b + 1]], 6 * k);
       speedA[2 * k] = S[a]; speedA[2 * k + 1] = S[b];
+      visA[2 * k] = vis[a]; visA[2 * k + 1] = vis[b];
       tauA[2 * k] = tau; tauA[2 * k + 1] = t1;
       phase[k] = ph;
       tau = t1; k++;
@@ -183,7 +224,7 @@ function buildLines(meta, buf, carRaw) {
   };
   const hue = new Float32Array(nseg * 6), base = new Float32Array(nseg * 6), c = new THREE.Color();
   for (let j = 0; j < 2 * nseg; j++) {
-    ramp(level(speedA[j]), c);
+    ramp(level(speedA[j]), c).multiplyScalar(visA[j]);
     hue.set([c.r, c.g, c.b], 3 * j);
     base.set([c.r * O.lineBase, c.g * O.lineBase, c.b * O.lineBase], 3 * j);
   }
