@@ -26,6 +26,12 @@
   <img src="assets/card-rhythm-light.svg" width="100%" alt="Rythme : grille des jours de la semaine et des heures (heure de Paris), plus la case est foncée plus j'ai fait de commits à ce moment, avec le lever et le coucher du soleil à Bidart.">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/city-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/city-light.svg">
+  <img src="assets/city-light.svg" width="100%" alt="La ville : dessin isométrique avec un bâtiment par semaine sur un an, dont la hauteur suit mes contributions ; le jour avec des ombres longues, la nuit avec des fenêtres allumées.">
+</picture>
+
 <sub>Cartes régénérées chaque nuit à partir de mes commits (dépôts privés compris, en agrégats seulement : langages, mois, heures).</sub>
 
 [LinkedIn](https://www.linkedin.com/in/wilson-s-7aba1a295/)
