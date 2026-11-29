@@ -17,7 +17,8 @@ Simulation réelle, recalculée chaque nuit (GitHub Actions), numpy seul :
 
 Rendu : strioscopie numérique (|∇ρ|) en tons dorés, température du gaz de choc près du
 bouclier en orange, capsule dessinée comme un plan coté, légende IBM Plex Mono.
-Sorties : assets/reentry-{light,dark}.webp, data/reentry.json.
+Sorties : live/{reentry,shock}-{light,dark}.webp (publiés sur la branche live-assets),
+data/reentry.json et data/shock.json.
 
 Usage : python generator/reentry.py [--date AAAA-MM-JJ] [--bench N] [--trial] [--out DIR]
 """
@@ -37,8 +38,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ASSETS, FONTS, PALETTE, ROOT, sheet_no  # noqa: E402
-from flow import WebPStream, durations, hex_rgb, peak_mb, polygon_mask  # noqa: E402
+from common import FONTS, LIVE, PALETTE, ROOT  # noqa: E402
+from flow import WebPStream, caption_line, durations, hex_rgb, peak_mb, polygon_mask  # noqa: E402
 
 TZ = ZoneInfo("Europe/Paris")
 GAMMA = 1.4
@@ -511,9 +512,10 @@ def simulate(M: float, alpha: float, log=print) -> dict:
     seam = frame_step = 0.0
     for i in range(n + FADE):
         sim.run_until(t0 + i * dt_f)
-        W = sim.interior_prim()
+        Wp = sim.prim(sim.U)
+        sim.fill_ghosts(Wp)                      # paroi : état miroir, pas de faux saut de densité
+        W = Wp[:, G:-G, G:-G]
         rho = W[0].copy()
-        rho[sim.solid] = 1.0
         s = schlieren(rho)
         s[sim.solid] = 0
         if scale is None:
@@ -548,10 +550,12 @@ def simulate(M: float, alpha: float, log=print) -> dict:
 
 # --------------------------------------------------------------------------- rendu
 
-SCALE = 2.5                 # pixels par maille
-BAND = 96                   # bande de légende (deux lignes)
-SIM_W, SIM_H = int(NX * SCALE), int(NY * SCALE)
-OUT_W, OUT_H = SIM_W, SIM_H + BAND
+# Deux vues du même calcul, rendues séparément :
+# - « reentry » : tuile vedette, tout le domaine, 1600 × 600 ;
+# - « shock »   : gros plan du choc devant le bouclier, 2 D × 1,5 D, 800 × 600 (demi-largeur).
+HERO_W, HERO_H = 1600, 600
+CLOSE_W, CLOSE_H = 800, 600
+CLOSE_BOX = (-0.85, 1.15, 0.75)     # en D depuis le nez : x de … à …, ± y
 
 # Strioscopie : du fond vers l'or ; température : orange incandescent.
 RAMPS = {
@@ -560,25 +564,44 @@ RAMPS = {
 }
 
 
+def views() -> dict:
+    """Fenêtres (en mailles) et échelles des deux vues, d'après la grille courante."""
+    x0 = NOSE[0] * D_CELLS + CLOSE_BOX[0] * D_CELLS
+    y0 = (NOSE[1] - CLOSE_BOX[2]) * D_CELLS
+    w = (CLOSE_BOX[1] - CLOSE_BOX[0]) * D_CELLS
+    return {
+        "reentry": {"box": (0, 0, NX, NY), "size": (HERO_W, HERO_H), "k": HERO_W / NX},
+        "shock": {"box": (int(round(x0)), int(round(y0)), int(round(w)), int(round(w * CLOSE_H / CLOSE_W))),
+                  "size": (CLOSE_W, CLOSE_H), "k": CLOSE_W / w},
+    }
+
+
 def lut(stops: list[str], xs=(0, 0.35, 0.7, 1.0), n: int = 1024) -> np.ndarray:
     t = np.linspace(0, 1, n)
     cols = np.stack([hex_rgb(s) for s in stops])
     return np.stack([np.interp(t, xs[:len(stops)], cols[:, c]) for c in range(3)], 1).astype(F32)
 
 
-def overlay(mode: str, alpha: float, M: float, day: date, gap_pct: float):
-    """Capsule dessinée comme un plan coté, cartouche et légende : dessinés à ×2 puis réduits."""
+def fr(x: float, n: int = 1) -> str:
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+def overlay(view: str, mode: str, alpha: float, M: float, day: date, standoff_d: float):
+    """Capsule dessinée comme un plan coté et une ligne de légende : dessin à ×2 puis réduit."""
     from PIL import Image, ImageDraw, ImageFont
 
+    v = views()[view]
+    bx, by, _, _ = v["box"]
     pal = PALETTE[mode]
     S = 2
-    Wd, Hd = OUT_W * S, OUT_H * S
+    Wo, Ho = v["size"]
+    Wd, Hd = Wo * S, Ho * S
     im = Image.new("RGBA", (Wd, Hd), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    k = SCALE * S
+    k = v["k"] * S
 
     def P(x, y):                                     # maille → pixel de dessin
-        return ((x + 0.5) * k, (y + 0.5) * k)
+        return ((x - bx + 0.5) * k, (y - by + 0.5) * k)
 
     def B(xb, yb):                                   # coordonnées corps (D) → pixel de dessin
         return P(*body_point(alpha, xb, yb, D_CELLS))
@@ -587,7 +610,7 @@ def overlay(mode: str, alpha: float, M: float, day: date, gap_pct: float):
         return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) + (a,)
 
     mono = lambda px: ImageFont.truetype(str(FONTS / "IBMPlexMono-Regular.ttf"), px * S)
-    ink, muted, line, bg = pal["ink"], pal["muted"], pal["line"], pal["bg"]
+    ink, muted, bg = pal["ink"], pal["muted"], pal["bg"]
     thin = S + 1
 
     def dashed(p, q, on=7, off=7, width=1, col=muted, a_=255, dot=False):
@@ -602,111 +625,90 @@ def overlay(mode: str, alpha: float, M: float, day: date, gap_pct: float):
                 d.line([tuple(c - u * S), tuple(c + u * S)], fill=rgba(col, a_), width=width * S)
             s = e + off * S
 
+    def arrows(A_, B_):
+        u = (B_ - A_) / np.linalg.norm(B_ - A_); nrm = np.array([-u[1], u[0]])
+        d.line([tuple(A_), tuple(B_)], fill=rgba(muted), width=thin)
+        for tip, sgn in ((A_, 1), (B_, -1)):                  # pointes ouvertes
+            for side in (-1, 1):
+                q = tip + u * sgn * 11 * S + nrm * side * 5.5 * S
+                d.line([tuple(tip), tuple(q)], fill=rgba(muted), width=thin)
+
+    def label(txt, at, angle=0.0, size=28):
+        f = mono(size)
+        tw = int(d.textlength(txt, font=f)) + 16 * S
+        lab = Image.new("RGBA", (tw, 44 * S), rgba(bg, 0))
+        ld = ImageDraw.Draw(lab)
+        ld.rectangle([0, 8 * S, tw, 36 * S], fill=rgba(bg, 235))
+        ld.text((tw / 2, 22 * S), txt, font=f, fill=rgba(muted), anchor="mm")
+        rot = lab.rotate(angle, resample=Image.BICUBIC, expand=True)
+        im.alpha_composite(rot, (int(at[0] - rot.width / 2), int(at[1] - rot.height / 2)))
+
     # capsule : plein (fond) et contour net
     outline = capsule_outline(120, 24)
     pts = [P(*q) for q in place(outline, alpha, (NOSE[0] * D_CELLS, NOSE[1] * D_CELLS), D_CELLS)]
     d.polygon(pts, fill=rgba(bg))
     d.line(pts + [pts[0]], fill=rgba(ink), width=int(2.2 * S), joint="curve")
     back = float(outline[:, 0].max())
-
-    # axe (trait mixte), référence horizontale et arc d'incidence, à l'intérieur de la capsule
-    dashed(B(-0.16, 0), B(back + 0.22, 0), 12, 7, 1, ink, 170, dot=True)
     nose = np.array(B(0, 0))
-    dashed(tuple(nose), tuple(nose + np.array([0.5 * D_CELLS * k, 0])), 4, 5, 1, muted)
-    r = 0.42 * D_CELLS * k
-    d.arc([nose[0] - r, nose[1] - r, nose[0] + r, nose[1] + r], -alpha, 0, fill=rgba(muted), width=thin)
-    am = math.radians(alpha / 2)
-    d.text((nose[0] + (r + 8 * S) * math.cos(am), nose[1] - (r + 8 * S) * math.sin(am)), "i",
-           font=mono(24), fill=rgba(muted), anchor="lm")
 
-    # cote du diamètre, en arrière du culot : lignes de rappel parallèles à l'axe
-    xs = float(outline[np.argmax(outline[:, 1]), 0])           # abscisse de l'épaulement
-    xd = back + 0.42
-    for sgn in (1, -1):
-        d.line([B(xs + 0.06, sgn * 0.5), B(xd + 0.07, sgn * 0.5)], fill=rgba(muted), width=thin)
-    A_, B_ = np.array(B(xd, 0.5)), np.array(B(xd, -0.5))
-    d.line([tuple(A_), tuple(B_)], fill=rgba(muted), width=thin)
-    u = (B_ - A_) / np.linalg.norm(B_ - A_); nrm = np.array([-u[1], u[0]])
-    for tip, sgn in ((A_, 1), (B_, -1)):                      # pointes ouvertes
-        for side in (-1, 1):
-            q = tip + u * sgn * 11 * S + nrm * side * 5.5 * S
-            d.line([tuple(tip), tuple(q)], fill=rgba(muted), width=thin)
-    txt = f"D = {D_CELLS}"
-    f30 = mono(28)
-    tw = int(d.textlength(txt, font=f30)) + 16 * S
-    lab = Image.new("RGBA", (tw, 44 * S), rgba(bg, 0))
-    ld = ImageDraw.Draw(lab)
-    ld.rectangle([0, 8 * S, tw, 36 * S], fill=rgba(bg, 235))
-    ld.text((tw / 2, 22 * S), txt, font=f30, fill=rgba(muted), anchor="mm")
-    rot = lab.rotate(90 + alpha, resample=Image.BICUBIC, expand=True)
-    mid = (A_ + B_) / 2
-    im.alpha_composite(rot, (int(mid[0] - rot.width / 2), int(mid[1] - rot.height / 2)))
+    if view == "reentry":
+        # axe (trait mixte), référence horizontale et arc d'incidence, à l'intérieur de la capsule
+        dashed(B(-0.16, 0), B(back + 0.22, 0), 12, 7, 1, ink, 170, dot=True)
+        dashed(tuple(nose), tuple(nose + np.array([0.5 * D_CELLS * k, 0])), 4, 5, 1, muted)
+        r = 0.42 * D_CELLS * k
+        d.arc([nose[0] - r, nose[1] - r, nose[0] + r, nose[1] + r], -alpha, 0, fill=rgba(muted), width=thin)
+        am = math.radians(alpha / 2)
+        d.text((nose[0] + (r + 8 * S) * math.cos(am), nose[1] - (r + 8 * S) * math.sin(am)), "i",
+               font=mono(24), fill=rgba(muted), anchor="lm")
+        # cote du diamètre, en arrière du culot : lignes de rappel parallèles à l'axe
+        xs = float(outline[np.argmax(outline[:, 1]), 0])       # abscisse de l'épaulement
+        xd = back + 0.42
+        for sgn in (1, -1):
+            d.line([B(xs + 0.06, sgn * 0.5), B(xd + 0.07, sgn * 0.5)], fill=rgba(muted), width=thin)
+        A_, B_ = np.array(B(xd, 0.5)), np.array(B(xd, -0.5))
+        arrows(A_, B_)
+        label(f"D = {D_CELLS}", (A_ + B_) / 2, 90 + alpha)
+        caption = f"Capsule type Apollo · Mach {fr(M)} · incidence {fr(alpha)}° · {day:%d.%m.%Y}"
+    else:
+        # cote du détachement du choc, sur la ligne amont qui passe par le nez
+        sx = nose - np.array([standoff_d * D_CELLS * k, 0])
+        for p in (sx, nose):                                    # lignes de rappel courtes
+            d.line([tuple(p + [0, -14 * S]), tuple(p + [0, -46 * S])], fill=rgba(muted), width=thin)
+        A_, B_ = sx + [0, -38 * S], nose + [0, -38 * S]
+        arrows(A_, B_)
+        label(f"{fr(standoff_d, 2)} D", (A_ + B_) / 2 + [0, -26 * S], 0, 26)
+        caption = f"Gros plan · choc détaché · Mach {fr(M)}"
 
-    # bande de légende : horizon puis deux lignes de texte
-    y0 = SIM_H * S
-    d.rectangle([0, y0, Wd, Hd], fill=rgba(bg))
-    d.line([(0, y0), (Wd, y0)], fill=rgba(ink if mode == "light" else pal["sun"]), width=int(1.5 * S))
-    f_leg = mono(26)
-    fr = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
-    l1 = (f"Capsule type Apollo, section 2D · Mach {fr(M)} · incidence {fr(alpha)}° · "
-          f"calcul du {day:%d.%m.%Y}")
-    sign = "+" if gap_pct >= 0 else "−"
-    l2 = (f"Euler 2D, gaz parfait · HLLC/MUSCL · {NX} × {NY} mailles · choc détaché à "
-          f"{sign}{fr(abs(gap_pct))} % de Billig")
-    ya, yb = y0 + 30 * S, y0 + 66 * S
-    for txt_, y_ in ((l1, ya), (l2, yb)):
-        if d.textlength(txt_, font=f_leg) > Wd - 80 * S:
-            raise ValueError("légende trop longue pour la bande")
-        d.text((40 * S, y_), txt_, font=f_leg, fill=rgba(muted), anchor="lm")
-
-    # cartouche, et clé des couleurs en haut à droite
-    f_c = mono(25)
-    d.text((40 * S, 34 * S), f"WILSUNRISE / {sheet_no('reentry')}", font=f_c, fill=rgba(pal["sun_text"]), anchor="lm")
-    xk = Wd - 40 * S
-    ramp = RAMPS[mode]
-    keys = (("TEMPÉRATURE", ramp["heat"][1]), ("STRIOSCOPIE (GRADIENT DE DENSITÉ)", ramp["sch"][2]))
-    kw = sum(d.textlength(lb, font=f_c) + 12 * S + 16 * S for lb, _ in keys) + 30 * S
-    # fond sous la clé : le choc de recompression du sillage sort souvent par ce coin
-    d.rounded_rectangle([xk - kw - 12 * S, 14 * S, xk + 12 * S, 54 * S], radius=6 * S, fill=rgba(bg, 225))
-    for label, col in (("TEMPÉRATURE", ramp["heat"][1]), ("STRIOSCOPIE (GRADIENT DE DENSITÉ)", ramp["sch"][2])):
-        tl = d.textlength(label, font=f_c)
-        d.text((xk, 34 * S), label, font=f_c, fill=rgba(muted), anchor="rm")
-        xk -= tl + 12 * S
-        d.rectangle([xk - 16 * S, 34 * S - 8 * S, xk, 34 * S + 8 * S], fill=rgba(col))
-        xk -= 16 * S + 30 * S
-
-    rad = 11 * S
-    d.rounded_rectangle([S, S, Wd - S - 1, Hd - S - 1], radius=rad, outline=rgba(line), width=2 * S)
-    small = im.resize((OUT_W, OUT_H), Image.LANCZOS)
-    mask = Image.new("L", (Wd, Hd), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, Wd - 1, Hd - 1], radius=rad, fill=255)
-    return small, mask.resize((OUT_W, OUT_H), Image.LANCZOS)
+    caption_line(d, 26 * S, Hd - 26 * S, caption, mono(26), rgba, pal, bg)
+    return im.resize((Wo, Ho), Image.LANCZOS)
 
 
-def _up(a: np.ndarray) -> np.ndarray:
+def _up(a: np.ndarray, size) -> np.ndarray:
     from PIL import Image
-    return np.asarray(Image.fromarray(a.astype(F32), "F").resize((SIM_W, SIM_H), Image.BICUBIC), F32)
+    return np.asarray(Image.fromarray(np.ascontiguousarray(a, F32), "F").resize(size, Image.BICUBIC), F32)
 
 
-def render(res: dict, alpha: float, M: float, day: date, gap_pct: float, out_dir: Path, quality: int,
-           count: int | None = None) -> dict:
-    """Images une par une : cartes stockées (uint16, taille de la grille) → couleurs → deux
-    encodeurs WebP. Avec fondu, la boucle affichée commence à l'image FADE et ses FADE dernières
-    images glissent vers les premières enregistrées : la dernière rejoint la première."""
+def render(res: dict, alpha: float, M: float, day: date, out_dir: Path, quality: int,
+           count: int | None = None, only: tuple[str, ...] = ("reentry", "shock")) -> dict:
+    """Images une par une : cartes stockées (uint16, taille de la grille) → couleurs → un
+    encodeur WebP par vue et par thème. Avec fondu, la boucle affichée commence à l'image FADE et
+    ses FADE dernières images glissent vers les premières enregistrées : la dernière rejoint la
+    première."""
     from PIL import Image
 
     n = FPS * SECONDS if count is None else count
     F = FADE if res["fade"] else 0
     ctx = {}
-    for mode in ("light", "dark"):
-        ov, corner = overlay(mode, alpha, M, day, gap_pct)
-        ov = np.asarray(ov, F32)
-        r = RAMPS[mode]
-        ctx[mode] = {"sch": lut(r["sch"]), "h0": hex_rgb(r["heat"][0]), "h1": hex_rgb(r["heat"][1]),
-                     "ha": F32(r["heat_a"]), "ov_rgb": ov[..., :3].copy(), "ov_a": ov[..., 3:4] / 255,
-                     "alpha": np.asarray(corner, np.uint8), "bg": hex_rgb(PALETTE[mode]["bg"]),
-                     "canvas": np.empty((OUT_H, OUT_W, 3), F32), "rgba": np.empty((OUT_H, OUT_W, 4), np.uint8),
-                     "enc": WebPStream((OUT_W, OUT_H), quality)}
+    for view in only:
+        v = views()[view]
+        for mode in ("light", "dark"):
+            ov = np.asarray(overlay(view, mode, alpha, M, day, res["standoff_d"]), F32)
+            r = RAMPS[mode]
+            W_, H_ = v["size"]
+            ctx[view, mode] = {
+                "view": v, "sch": lut(r["sch"]), "h0": hex_rgb(r["heat"][0]), "h1": hex_rgb(r["heat"][1]),
+                "ha": F32(r["heat_a"]), "ov_rgb": ov[..., :3].copy(), "ov_a": ov[..., 3:4] / 255,
+                "rgba": np.full((H_, W_, 4), 255, np.uint8), "enc": WebPStream((W_, H_), quality)}
     ms = durations(n, FPS)
     total = FPS * SECONDS
     for j in range(n):
@@ -717,31 +719,31 @@ def render(res: dict, alpha: float, M: float, day: date, gap_pct: float, out_dir
             w = (i - total + 1) / (F + 1)
             s = (1 - w) * s + w * res["sch"][i - total].astype(F32) / 65535
             h = (1 - w) * h + w * res["heat"][i - total].astype(F32) / 65535
-        s = np.clip(_up(s), 0, 1) ** 0.9
-        h = np.clip(_up(h), 0, 1)[..., None]
-        idx = (s * 1023).astype(np.int32)
-        for mode, c in ctx.items():
+        cache = {}
+        for (view, mode), c in ctx.items():
+            if view not in cache:
+                x0, y0, w_, h_ = c["view"]["box"]
+                ss = np.clip(_up(s[y0:y0 + h_, x0:x0 + w_], c["view"]["size"]), 0, 1) ** 0.9
+                hh = np.clip(_up(h[y0:y0 + h_, x0:x0 + w_], c["view"]["size"]), 0, 1)[..., None]
+                cache[view] = ((ss * 1023).astype(np.int32), hh, F32(1) * hh ** 0.8)
+            idx, hh, hp = cache[view]
             rgb = c["sch"][idx]
-            hc = c["h0"] + (c["h1"] - c["h0"]) * h
-            a = c["ha"] * h ** 0.8
-            rgb = rgb * (1 - a) + hc * a
-            cv = c["canvas"]
-            cv[:SIM_H] = rgb
-            cv[SIM_H:] = c["bg"]
+            hc = c["h0"] + (c["h1"] - c["h0"]) * hh
+            a = c["ha"] * hp
+            cv = rgb * (1 - a) + hc * a
             cv *= 1 - c["ov_a"]
             cv += c["ov_rgb"] * c["ov_a"]
             np.clip(cv, 0, 255, out=cv)
             c["rgba"][..., :3] = cv
-            c["rgba"][..., 3] = c["alpha"]
             c["enc"].add(Image.fromarray(c["rgba"], "RGBA"), ms[j])
         if j % 24 == 0:
             print(f"  image {j + 1}/{n}  pic mémoire {peak_mb():.0f} Mo", flush=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     sizes = {}
-    for mode, c in ctx.items():
-        path = out_dir / f"reentry-{mode}.webp"
-        sizes[mode] = c["enc"].close(path)
-        print(f"{path}  {sizes[mode] / 1e6:.2f} Mo")
+    for (view, mode), c in ctx.items():
+        path = out_dir / f"{view}-{mode}.webp"
+        sizes[f"{view}-{mode}"] = c["enc"].close(path)
+        print(f"{path}  {sizes[f'{view}-{mode}'] / 1e6:.2f} Mo")
     return sizes
 
 
@@ -749,13 +751,13 @@ def render(res: dict, alpha: float, M: float, day: date, gap_pct: float, out_dir
 
 
 def main() -> None:
-    global NX, NY, D_CELLS, T_COARSE, T_SETTLE, T_MEASURE, SIM_W, SIM_H, OUT_W, OUT_H, SCALE
+    global NX, NY, D_CELLS, T_COARSE, T_SETTLE, T_MEASURE
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", type=date.fromisoformat, default=datetime.now(TZ).date())
     ap.add_argument("--bench", type=int, default=0, help="mesure : N pas sur la grille fine puis arrêt")
     ap.add_argument("--trial", action="store_true", help="essai réduit (grille ÷ 2, temps courts, 24 images)")
     ap.add_argument("--quality", type=int, default=50)
-    ap.add_argument("--out", type=Path, default=ASSETS)
+    ap.add_argument("--out", type=Path, default=LIVE, help="dossier des WebP (publiés sur live-assets)")
     args = ap.parse_args()
     np.seterr(all="ignore")          # branches non retenues de np.where (états de mailles solides)
 
@@ -772,30 +774,30 @@ def main() -> None:
     count = None
     if args.trial:
         NX, NY, D_CELLS, T_COARSE, T_SETTLE, T_MEASURE = NX // 2, NY // 2, D_CELLS // 2, 8.0, 1.0, 4.0
-        SCALE = 5.0
         count = 24
     print(f"capsule type Apollo  Mach {M:.2f}  i = {alpha:.2f}°  grille {NX}×{NY}  D = {D_CELLS} mailles")
 
     print("validation : cylindre, même Mach")
     val = [validate(M, r) for r in ((10, 20) if args.trial else (20, 40))]
-    gap = val[-1]["gap_pct"]
 
     res = simulate(M, alpha)
     print(f"[mém] après simulation : pic {peak_mb():.0f} Mo")
     t0 = time.perf_counter()
-    q = args.quality
-    for q in [q] + [x for x in (40, 30) if x < q]:
-        sizes = render(res, alpha, M, args.date, gap, args.out, q, count)
-        if max(sizes.values()) <= 4.9e6:
-            break
-        print(f"WebP au-dessus de 4,9 Mo à la qualité {q} : nouveau rendu plus compressé")
+    sizes, quality = {}, {}
+    for view in ("reentry", "shock"):           # garde-fou de poids, vue par vue
+        for q in [args.quality] + [x for x in (40, 30) if x < args.quality]:
+            s = render(res, alpha, M, args.date, args.out, q, count, (view,))
+            if max(s.values()) <= 4.9e6:
+                break
+            print(f"{view} : WebP au-dessus de 4,9 Mo à la qualité {q} : nouveau rendu plus compressé")
+        sizes.update(s); quality[view] = q
     t_render = time.perf_counter() - t0
     print(f"[mém] après rendu : pic {peak_mb():.0f} Mo ; rendu {t_render:.0f} s ; total "
           f"{time.perf_counter() - t_start:.0f} s")
-    if args.trial or args.out != ASSETS:
+    if args.trial or args.out != LIVE:
         return
 
-    fr = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
+    gap = val[-1]["gap_pct"]
     meta = {
         "date": args.date.isoformat(), "body": "capsule type Apollo, section plane 2D",
         "geometry_d": {"nose_radius": RN, "shoulder_radius": RS, "aft_cone_half_angle_deg": CONE, "base_radius": RB},
@@ -807,17 +809,24 @@ def main() -> None:
         "periodic": bool(res["periodic"]), "loop_d_over_u": round(res["span"], 3),
         "seam_over_frame_step": round(res["seam_ratio"], 2), "fade_frames": FADE if res["fade"] else 0,
         "standoff_capsule_over_d": round(res["standoff_d"], 4),
-        "validation_cylinder": val, "sim_seconds": round(res["seconds"], 1), "render_seconds": round(t_render, 1),
-        "peak_rss_mb": round(peak_mb()), "webp_quality": q,
-        "webp_light_bytes": sizes["light"], "webp_dark_bytes": sizes["dark"], "frames": FPS * SECONDS, "fps": FPS,
+        "validation_cylinder": val, "billig_gap_pct": gap,
+        "sim_seconds": round(res["seconds"], 1), "render_seconds": round(t_render, 1),
+        "peak_rss_mb": round(peak_mb()), "webp_quality": quality, "webp_bytes": sizes,
+        "frames": FPS * SECONDS, "fps": FPS,
     }
     meta["alt"] = (f"Simulation numérique d'une capsule de forme type Apollo (section 2D) en rentrée "
                    f"atmosphérique, Mach {fr(M)}, incidence {fr(alpha)}°, équations d'Euler en gaz parfait : "
                    f"choc détaché courbe devant le bouclier et sillage instationnaire, en strioscopie "
                    f"numérique dorée ; gaz de choc chaud près du bouclier en orange. Calcul du "
                    f"{args.date:%d.%m.%Y}.")
+    shock = {"date": meta["date"], "mach": meta["mach"], "standoff_capsule_over_d": meta["standoff_capsule_over_d"],
+             "alt": (f"Gros plan du même calcul : le choc détaché, à {fr(res['standoff_d'], 2)} D devant le "
+                     f"bouclier de la capsule (Mach {fr(M)}), et le gaz de choc chauffé en orange entre le "
+                     f"choc et la paroi. Strioscopie numérique dorée. Calcul du {args.date:%d.%m.%Y}.")}
     (ROOT / "data").mkdir(exist_ok=True)
-    (ROOT / "data" / "reentry.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    for name, obj in (("reentry", meta), ("shock", shock)):
+        (ROOT / "data" / f"{name}.json").write_text(json.dumps(obj, ensure_ascii=False, indent=1) + "\n",
+                                                    encoding="utf-8")
 
 
 if __name__ == "__main__":

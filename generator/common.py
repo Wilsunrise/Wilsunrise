@@ -18,6 +18,7 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = Path(__file__).resolve().parent / "fonts"
 ASSETS = ROOT / "assets"
+LIVE = ROOT / "live"         # WebP du jour : publiés sur la branche live-assets, jamais sur main
 
 logging.getLogger("fontTools.subset").setLevel(logging.ERROR)
 

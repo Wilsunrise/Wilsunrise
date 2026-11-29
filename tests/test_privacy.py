@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCANNED = [ROOT / "data", ROOT / "assets", ROOT / "README.md"]
+SCANNED = [ROOT / "data", ROOT / "assets", ROOT / "live", ROOT / "README.md"]   # live/ : WebP de live-assets
 
 QUERY = """
 query($after: String) {

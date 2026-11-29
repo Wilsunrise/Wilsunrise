@@ -1,13 +1,13 @@
-"""Recopie le texte alternatif de chaque image du README depuis son SVG.
+"""Met à jour le README d'après les images et les données du jour.
 
-Un SVG affiché par <img> n'expose pas son <title> aux lecteurs d'écran : seul l'attribut
-alt compte. Chaque générateur écrit déjà dans <title> une phrase avec les chiffres du
-jour ; ce script la reporte dans l'alt de l'<img> correspondant (version claire).
-Si la version sombre dit autre chose (la bannière : aube nautique au lieu du lever),
-ses phrases propres sont ajoutées après « En mode sombre : ».
-
-Images WebP (simulation) : pas de <title> possible, l'alt est lu dans data/<image>.json
-(clé « alt »), écrit par le générateur.
+1. Texte alternatif de chaque image, recopié depuis son SVG (<title>) ou, pour les WebP,
+   depuis data/<image>.json (clé « alt »). Un SVG affiché par <img> n'expose pas son
+   <title> aux lecteurs d'écran : seul l'attribut alt compte. Si la version sombre d'un
+   SVG dit autre chose, ses phrases propres sont ajoutées après « En mode sombre : ».
+2. Paramètre ?v=AAAA-MM-JJ des WebP de la branche live-assets : il change chaque jour, ce
+   qui force le cache d'images de GitHub (camo) à recharger les fichiers du jour.
+3. Valeurs du jour dans la section « Comment c'est calculé » : texte entre des marqueurs
+   <!--nom--> … <!--/nom-->.
 
 Lancé chaque nuit après les générateurs, avant le test anti-fuite.
 
@@ -26,7 +26,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ASSETS, ROOT  # noqa: E402
 
 README = ROOT / "README.md"
-IMG = re.compile(r'(<img src="assets/([\w-]+)-light\.(?:svg|webp)"[^>]*?\balt=")([^"]*)(")')
+LIVE_URL = "https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/"
+IMG = re.compile(r'(<img src="(?:assets/|' + re.escape(LIVE_URL) + r')([\w-]+)-light\.(?:svg|webp)'
+                 r'(?:\?v=[\w-]+)?"[^>]*?\balt=")([^"]*)(")')
+
+
+def data(name: str) -> dict:
+    p = ROOT / "data" / f"{name}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
 def svg_title(path: Path) -> str:
@@ -41,8 +48,7 @@ def sentences(text: str) -> list[str]:
 def alt_for(asset: str) -> str | None:
     light, dark = ASSETS / f"{asset}-light.svg", ASSETS / f"{asset}-dark.svg"
     if not light.exists():
-        meta = ROOT / "data" / f"{asset}.json"
-        return json.loads(meta.read_text(encoding="utf-8")).get("alt") if meta.exists() else None
+        return data(asset).get("alt")
     alt = svg_title(light)
     if dark.exists():
         extra = [s for s in sentences(svg_title(dark)) if s not in sentences(alt)]
@@ -50,6 +56,23 @@ def alt_for(asset: str) -> str | None:
             first = extra[0][0].lower() + extra[0][1:]
             alt += " En mode sombre : " + " ".join([first] + extra[1:])
     return alt or None
+
+
+def fr(x: float, n: int) -> str:
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+def markers() -> dict[str, str]:
+    r, f = data("reentry"), data("flow")
+    out = {}
+    if r:
+        out["mach"] = fr(r["mach"], 2)
+        out["standoff"] = fr(r["standoff_capsule_over_d"], 2)
+        g = r.get("billig_gap_pct", r["validation_cylinder"][-1]["gap_pct"])
+        out["billig"] = ("+" if g >= 0 else "−") + fr(abs(g), 1) + " %"
+    if f:
+        out["alpha"] = fr(f["alpha_deg"], 1)
+    return out
 
 
 def main() -> None:
@@ -60,9 +83,14 @@ def main() -> None:
         return m.group(1) + escape(alt, quote=False).replace('"', "&quot;") + m.group(4) if alt else m.group(0)
 
     new = IMG.sub(repl, text)
+    day = data("reentry").get("date")
+    if day:
+        new = re.sub(r"(" + re.escape(LIVE_URL) + r"[\w-]+\.webp)\?v=[\w-]+", rf"\1?v={day}", new)
+    for name, value in markers().items():
+        new = re.sub(rf"(<!--{name}-->).*?(<!--/{name}-->)", lambda m: m.group(1) + value + m.group(2), new)
     if new != text:
         README.write_text(new, encoding="utf-8")
-        print("README.md : textes alternatifs mis à jour")
+        print("README.md : mis à jour (textes alternatifs, date des images, valeurs du jour)")
     else:
         print("README.md : rien à changer")
 

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ASSETS, FONTS, PALETTE, ROOT, sheet_no  # noqa: E402
+from common import FONTS, LIVE, PALETTE, ROOT  # noqa: E402
 
 TZ = ZoneInfo("Europe/Paris")
 
@@ -288,8 +288,11 @@ def simulate(alpha: float) -> dict:
 # --------------------------------------------------------------------------- rendu
 
 SCALE = 2                  # pixels par maille
-BAND = 70                  # bande de légende sous la simulation (px)
+BAND = 0                   # plus de bande de légende : une ligne discrète dans l'image
 OUT_W, OUT_H = NX * SCALE, NY * SCALE + BAND
+# Tuile du README (moitié de largeur, 4:3) : 400 × 300 mailles autour du profil et du sillage proche
+TILE_X0, TILE_W = 55, 400
+TILE = (TILE_X0 * SCALE, (TILE_X0 + TILE_W) * SCALE)   # colonnes de pixels gardées
 
 
 def hex_rgb(h: str) -> np.ndarray:
@@ -314,7 +317,7 @@ def lut(stops: list[str], n: int = 256) -> np.ndarray:
 
 # Les lignes du haut et du bas sont imposées à l'équilibre amont : la couche de cisaillement
 # qu'elles créent est un artefact de frontière, pas de l'écoulement étudié. Atténuée à l'affichage.
-_EDGE = np.clip(np.minimum(np.arange(NY), NY - 1 - np.arange(NY)) / 14.0, 0, 1).astype(np.float32)[:, None]
+_EDGE = np.clip(np.minimum(np.arange(NY), NY - 1 - np.arange(NY)) / 30.0, 0, 1).astype(np.float32)[:, None]
 
 
 def vorticity(uv: np.ndarray) -> np.ndarray:
@@ -481,37 +484,19 @@ def overlay(mode: str, poly: np.ndarray, alpha: float, day: date, meta: dict) ->
     mid = P(*((A + B) / 2))
     im.alpha_composite(rot, (int(mid[0] - rot.width / 2), int(mid[1] - rot.height / 2)))
 
-    # bande de légende sous la simulation : ligne d'horizon puis texte
-    y0 = NY * SCALE * S
-    d.rectangle([0, y0, Wd, Hd], fill=rgba(bg))
-    d.line([(0, y0), (Wd, y0)], fill=rgba(pal["ink"] if mode == "light" else pal["sun"]), width=int(1.5 * S))
-    f_leg = mono(26)
+    # une seule ligne de légende, discrète, en bas à gauche de la tuile
     a_txt = f"{alpha:.1f}".replace(".", ",")
-    legend = f"NACA {PROFILE} · i = {a_txt}° · Re {RE} · LBM D2Q9 · calcul du {day:%d.%m.%Y}"
-    d.text((40 * S, y0 + BAND * S / 2), legend, font=f_leg, fill=rgba(muted), anchor="lm")
-    # clé des couleurs, à droite
-    xk = Wd - 40 * S
-    for label, col in (("anti-horaire", pal["sun"]), ("horaire", pal["sky"])):
-        tl = d.textlength(label, font=f_leg)
-        d.text((xk, y0 + BAND * S / 2), label, font=f_leg, fill=rgba(muted), anchor="rm")
-        xk -= tl + 14 * S
-        d.rectangle([xk - 18 * S, y0 + BAND * S / 2 - 9 * S, xk, y0 + BAND * S / 2 + 9 * S], fill=rgba(col))
-        xk -= 18 * S + 34 * S
+    caption = f"NACA {PROFILE} · incidence {a_txt}° · Re {RE}"
+    caption_line(d, (TILE[0] + 26) * S, Hd - 26 * S, caption, mono(26), rgba, pal, bg)
+    return im.resize((OUT_W, OUT_H), Image.LANCZOS)
 
-    # cartouche
-    f_c = mono(25)
-    d.text((40 * S, 34 * S), f"WILSUNRISE / {sheet_no('flow')}", font=f_c, fill=rgba(pal["sun_text"]),
-           anchor="lm", spacing=0)
-    d.text((Wd - 40 * S, 34 * S), f"VORTICITÉ · {NX} × {NY} MAILLES · c = {CHORD}", font=f_c, fill=rgba(muted),
-           anchor="rm")
 
-    # cadre : bord 1 px (×1,9 à cette largeur) et coins arrondis
-    rad = 11 * S
-    d.rounded_rectangle([S, S, Wd - S - 1, Hd - S - 1], radius=rad, outline=rgba(line), width=2 * S)
-    small = im.resize((OUT_W, OUT_H), Image.LANCZOS)
-    mask = Image.new("L", (Wd, Hd), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, Wd - 1, Hd - 1], radius=rad, fill=255)
-    return small, mask.resize((OUT_W, OUT_H), Image.LANCZOS)
+def caption_line(d, x, y, text, font, rgba, pal, bg):
+    """Légende de tuile : texte mono muted sur un fond translucide qui la détache du champ."""
+    w = d.textlength(text, font=font)
+    pad, h = 10 * 2, 20 * 2
+    d.rounded_rectangle([x - pad, y - h, x + w + pad, y + h * 0.15], radius=8 * 2, fill=rgba(bg, 200))
+    d.text((x, y - h * 0.42), text, font=font, fill=rgba(pal["ink"], 210), anchor="lm")
 
 
 class WebPStream:
@@ -546,17 +531,16 @@ def render_stream(sim: dict, alpha: float, day: date, birth, traj, wscale: float
     ctx = {}
     for mode in ("light", "dark"):
         ramp = RAMPS[mode]
-        ov, corner = overlay(mode, sim["poly"], alpha, day, sim)
+        ov = overlay(mode, sim["poly"], alpha, day, sim)
         ov = np.asarray(ov, np.float32)
         ctx[mode] = {
             "lut_neg": lut(ramp["neg"]), "lut_pos": lut(ramp["pos"]),
             "tr_col": hex_rgb(ramp["tracer"]), "tr_a": np.float32(ramp["tracer_a"] * tracers),
             "ov_rgb": ov[..., :3].copy(), "ov_a": ov[..., 3:4] / 255,
-            "alpha": (np.asarray(corner, np.float32)).astype(np.uint8),
             "bg": hex_rgb(PALETTE[mode]["bg"]),
             "canvas": np.empty((OUT_H, OUT_W, 3), np.float32),
-            "rgba": np.empty((OUT_H, OUT_W, 4), np.uint8),
-            "enc": WebPStream((OUT_W, OUT_H), quality),
+            "rgba": np.full((OUT_H, TILE[1] - TILE[0], 4), 255, np.uint8),
+            "enc": WebPStream((TILE[1] - TILE[0], OUT_H), quality),
         }
     acc = np.zeros(H * OUT_W, np.float32)
     rgb = np.empty((H, OUT_W, 3), np.float32)
@@ -580,8 +564,7 @@ def render_stream(sim: dict, alpha: float, day: date, birth, traj, wscale: float
             cv *= 1 - c["ov_a"]
             cv += c["ov_rgb"] * c["ov_a"]
             np.clip(cv, 0, 255, out=cv)
-            c["rgba"][..., :3] = cv
-            c["rgba"][..., 3] = c["alpha"]
+            c["rgba"][..., :3] = cv[:, TILE[0]:TILE[1]]
             t_render += time.perf_counter() - t0
             t0 = time.perf_counter()
             c["enc"].add(Image.fromarray(c["rgba"], "RGBA"), ms[i])
@@ -619,7 +602,7 @@ def main() -> None:
     ap.add_argument("--frames", type=int, default=0, help="essai : n'en rendre que N")
     ap.add_argument("--particles", type=int, default=8000, help="plus de traceurs = fichier plus lourd")
     ap.add_argument("--tracers", type=float, default=0.8, help="intensité des traceurs (0 = sans)")
-    ap.add_argument("--out", type=Path, default=ASSETS, help="dossier des WebP (essais : ailleurs)")
+    ap.add_argument("--out", type=Path, default=LIVE, help="dossier des WebP (essais : ailleurs)")
     ap.add_argument("--cache", type=Path, help="réutilise/enregistre les champs simulés (.npz), pour régler le rendu")
     args = ap.parse_args()
 
@@ -685,7 +668,7 @@ def main() -> None:
     meta["webp_light_bytes"], meta["webp_dark_bytes"] = res["light"], res["dark"]
     meta["render_seconds"] = round(time.perf_counter() - t0, 1)
     print(f"traceurs {t_adv:.0f} s ; rendu et encodage total {meta['render_seconds']:.0f} s")
-    if args.frames or args.out != ASSETS:
+    if args.frames or args.out != LIVE:
         return                                           # essai : ne touche ni assets/ ni data/
     (ROOT / "data").mkdir(exist_ok=True)
     (ROOT / "data" / "flow.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

@@ -132,26 +132,27 @@ Interdits :
 
 ## 6. Maquette du README
 
-Largeur cible : 840 px. Toutes les images sont en pleine largeur (`width="100%"`), empilées, sans colonnes, avec `align="top"`. Sur mobile, elles se réduisent proportionnellement.
+Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, une tuile vedette en pleine largeur, puis deux tuiles côte à côte (`width="50%"`). Les tuiles sont bord à bord, sans espace : `align="top"`, et aucune espace ni retour à la ligne entre les deux balises `picture` d'une même rangée. Sur téléphone (390 px), les deux tuiles restent côte à côte, réduites à moitié.
 
 ```
 ┌────────────────────────────────────────────────────────────┐  01 bannière 840×260 (SVG)
-│ WILSUNRISE / 01                                  date      │  jour : soleil levant
-│ Wilson Sevou                         ( ( (●) ) )           │  nuit : arcs sous l'horizon
-│ Étudiant ingénieur · ESTIA           ( (   ) )             │
+│ WILSUNRISE / 01                                  date      │
+│ Wilson Sevou                         ( ( (●) ) )           │
 │━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
-│ simulation numérique — mécanique des fluides — thermique   │
 └────────────────────────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────┐  02 simulation 1600×696 (WebP animé)
-│ WILSUNRISE / 02          ■ STRIOSCOPIE (…)  ■ TEMPÉRATURE  │  choc détaché courbe devant
-│      (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞              │  une capsule type Apollo,
-│      (    ◣▁▁◢  ¦                                          │  sillage instationnaire
-│━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
-│ Capsule type Apollo, section 2D · Mach · incidence · date  │  légende mono, 2 lignes
-│ Euler 2D, gaz parfait · HLLC/MUSCL · mailles · écart Billig│
-└────────────────────────────────────────────────────────────┘
-  Note <sub> sur le calcul, puis contact (Markdown) : LinkedIn
+┌────────────────────────────────────────────────────────────┐  vedette : capsule 1600×600
+│   (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞                   │  (WebP, live-assets)
+│ Capsule type Apollo · Mach · incidence · date              │  une ligne de légende
+├─────────────────────────────┬──────────────────────────────┤
+│  ╲▁▁ i     ◜◝  ◟◞           │   (  ◤▔▔◥                    │  aile 800×600 │ gros plan
+│ NACA 0012 · incidence · Re  │ Gros plan · choc · Mach      │  du choc 800×600
+└─────────────────────────────┴──────────────────────────────┘
+  ▸ Comment c'est calculé   (section dépliable : solveurs, validation Billig, code)
+  ( LinkedIn ↗ )            (bouton SVG, assets/linkedin-*.svg)
 ```
+
+- **Tuiles :** pas de cadre ni de coins arrondis (elles se touchent), pas de cartouche ni de bande de légende. Une seule ligne de légende, courte, en Plex Mono 26 (13 px à l'écran sur 840), `ink` à 82 % sur un fond translucide, en bas à gauche.
+- **Bouton LinkedIn :** pastille 132 × 36, bord `line`, texte Plex Mono 15 en `ink`, flèche sortante en `sun` (tracé). Généré par `generator/button.py`, statique.
 
 Les cartes de statistiques de code (langages, périodes, rythme, ville) ne sont plus affichées. Leurs générateurs restent dans `generator/` pour l'instant.
 
@@ -163,7 +164,7 @@ Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite su
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg"><img src="assets/banner-light.svg" width="100%" align="top" alt="…"></picture>
 ```
 
-- **Une par ligne :** si une balise `picture` écrite sur plusieurs lignes suit une autre image sur la même ligne, GitHub la vide et ne garde que l'image claire (constaté sur la PR #8).
+- **Une par ligne, sauf une rangée de tuiles :** si une balise `picture` écrite sur plusieurs lignes suit une autre image sur la même ligne, GitHub la vide et ne garde que l'image claire (constaté sur la PR #8). Les deux tuiles d'une rangée sont donc chacune écrites sur une seule ligne, collées l'une à l'autre ; vérifier dans le HTML rendu que chaque `srcset` sombre est présent.
 
 - **Liens :** ils ne fonctionnent pas à l'intérieur d'un SVG affiché comme image. Chaque carte de projet est donc enveloppée dans un `<a>` en Markdown.
 - **Texte alternatif :** chaque `alt` décrit l'image et résume la donnée.
@@ -171,7 +172,8 @@ Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite su
 ### Données
 
 - La bannière est datée du jour par `generator/banner.py`. Elle n'affiche aucun lieu.
-- La simulation 02 est recalculée chaque nuit par `generator/reentry.py` (section 10). `generator/flow.py` (section 9) reste dans le dépôt mais n'est plus lancé.
+- Les trois tuiles sont recalculées chaque nuit : capsule et gros plan par `generator/reentry.py` (section 10), aile par `generator/flow.py` (section 9), en parallèle.
+- **Stockage :** les WebP ne sont jamais commités sur `main`. Le workflow les publie sur la branche `live-assets`, réécrite à chaque calcul (un seul commit, sans historique). Le README les lit sur `raw.githubusercontent.com/…/live-assets/…?v=AAAA-MM-JJ` : la date change chaque jour, ce qui force le cache d'images de GitHub à recharger. Sur `main`, le bot ne commite que du texte : bannière SVG, `data/*.json`, README.
 - Les commits de mise à jour sont signés par `github-actions[bot]`, jamais au nom de Wilson. Ils ne gonflent donc pas son graphe de contributions.
 - Rien ne vient des dépôts privés : ni nom, ni description, ni contenu.
 
@@ -182,8 +184,10 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 | N° | Fichier | Taille | Animé | Générateur | État |
 |---|---|---|---|---|---|
 | 01 | `banner-*.svg` | 840×260 | oui (CSS) | `generator/banner.py` | fait |
-| 02 | `reentry-*.webp` | 1600×696 | oui (WebP, 7 s) | `generator/reentry.py` | fait |
-| — | `flow-*.webp` | 1600×670 | oui (WebP, 7 s) | `generator/flow.py` | plus affiché |
+| — | `reentry-*.webp` | 1600×600 | oui (WebP, 7 s) | `generator/reentry.py` | tuile vedette, sur live-assets |
+| — | `flow-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/flow.py` | tuile, sur live-assets |
+| — | `shock-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/reentry.py` | tuile, sur live-assets |
+| — | `linkedin-*.svg` | 132×36 | non | `generator/button.py` | fait |
 
 ## 8. Vérification
 
@@ -194,7 +198,7 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - instants 0,5 s, 2 s et 4 s ;
 - une capture « mouvement réduit », prise en ouvrant le SVG directement, car l'émulation de Playwright n'atteint pas un SVG chargé par `<img>`.
 
-## 9. Ancienne simulation : profil NACA (`flow.py`, plus affichée)
+## 9. Tuile : aile (`flow.py`)
 
 ### Calcul
 
@@ -211,12 +215,12 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - **Vorticité :** sens horaire en bleu (`#2D5FA8` → `#86A8E7`), sens anti-horaire en orange (`#E2551B`, `#F59A4A`), sur le fond `night` ou `paper`. Même échelle pour toutes les images d'une boucle (99ᵉ centile de |ω| dans le sillage).
 - **Traceurs :** traînées fines en `ink`, très transparentes, par-dessus la vorticité.
 - **Profil :** dessiné comme un plan coté : plein au fond, contour net en `ink`, corde en trait mixte, arc d'incidence α, et une seule cote (la corde), côté intrados, en `muted`.
-- **Cartouche et légende :** IBM Plex Mono. Cartouche `WILSUNRISE / 02` en haut à gauche. Sous une ligne d'horizon (`ink` le jour, `sun` la nuit) : profil, incidence, Reynolds, LBM D2Q9, date du calcul, et la clé des deux couleurs.
+- **Légende :** une ligne (section 6) : profil, incidence, Reynolds. Plus de cartouche, de bande ni de clé des couleurs : le détail est dans la section dépliable du README.
 - **Cadre :** bord `line` et coins arrondis comme les SVG (coins transparents).
-- **Fichier :** WebP animé, 1600 × 670, 24 images/s, moins de 5 Mo. Encodé image par image (encodeur WebP de Pillow, version fixée) : la mémoire ne dépend pas du nombre d'images (pic mesuré d'environ 0,7 Go). Qualité 45 ; si un fichier dépasse 4,9 Mo, le rendu recommence à 35 puis 25.
+- **Fichier :** tuile WebP animée 800 × 600 : fenêtre de 400 × 300 mailles autour du profil et du sillage proche, 24 images/s, moins de 5 Mo. Encodé image par image (encodeur WebP de Pillow, version fixée) : la mémoire ne dépend pas du nombre d'images (pic mesuré d'environ 0,7 Go). Qualité 45 ; si un fichier dépasse 4,9 Mo, le rendu recommence à 35 puis 25.
 - **Traceurs :** 8 000 particules. Plus de traceurs rend le fichier nettement plus lourd (36 000 : plus de 9 Mo).
 
-## 10. Simulation (02) : capsule en rentrée atmosphérique
+## 10. Tuiles : capsule en rentrée atmosphérique et gros plan du choc
 
 ### Calcul
 
@@ -234,5 +238,6 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - **Strioscopie numérique :** log(1 + |∇ρ| / 0,8 ρ∞/D), échelle fixée sur la première image (99,7ᵉ centile), en tons dorés : nuit `#0A0F1E` → `#4A3A1E` → `#C99A45` → `#F6E3B4` ; jour `#FBF6EF` → `#E6D3A8` → `#A8792A` → `#5C3E0C`.
 - **Température :** T/T₀ (T₀ : température d'arrêt), seulement dans le gaz de choc devant le bouclier (moins de 0,62 D de la paroi, en avant de l'épaulement). Orange incandescent : nuit `#E2551B` → `#F59A4A` (plus chaud = plus clair), jour `#F59A4A` → `#E2551B`.
 - **Capsule :** plan coté : plein au fond, contour net en `ink`, axe en trait mixte, arc d'incidence « i » à l'intérieur, une seule cote (le diamètre, « D = 80 ») en arrière du culot, lignes de rappel parallèles à l'axe.
-- **Cartouche et légende :** IBM Plex Mono. `WILSUNRISE / 02` en haut à gauche, clé des couleurs en haut à droite. Sous l'horizon, deux lignes : capsule type Apollo, section 2D, Mach, incidence, date du calcul ; Euler 2D gaz parfait, HLLC/MUSCL, maillage, écart du choc à Billig. Aucun logo, aucune mention d'agence spatiale.
-- **Fichier :** WebP animé 1600 × 696, 24 images/s, 7 s, moins de 5 Mo, encodé image par image. Qualité 50 ; au-delà de 4,9 Mo, nouveau rendu à 40 puis 30.
+- **Légende :** une ligne : capsule type Apollo, Mach, incidence, date. Aucun logo, aucune mention d'agence spatiale. Méthode et validation sont dans la section dépliable du README.
+- **Gros plan :** même calcul, fenêtre de 2 D × 1,5 D autour du bouclier (de 0,85 D devant le nez à 1,15 D derrière), rendu séparé en 800 × 600. Une seule cote : le détachement du choc, sur la ligne amont qui passe par le nez. Pour que la paroi ne crée pas un faux saut de densité, la strioscopie lit l'état des cellules fantômes dans le solide.
+- **Fichiers :** WebP animés, vedette 1600 × 600 et gros plan 800 × 600, 24 images/s, 7 s, moins de 5 Mo chacun, encodés image par image. Qualité 50 ; au-delà de 4,9 Mo, nouveau rendu de la vue concernée à 40 puis 30.
