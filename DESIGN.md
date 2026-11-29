@@ -256,9 +256,10 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 ### Rendu
 
 - three.js 0.187 dans Chromium (Playwright), image par image, suréchantillonnage ×2 (`generator/cfd3d/`, `generator/render_cfd.py`).
-- **Voiture :** noire vernie (`#12161E`, métal 0,6, rugosité 0,2, vernis), reflets d'un studio construit pour l'occasion (trois bandes lumineuses longues, sans lumière ponctuelle), pression en reflet très discret (teinte Cp à 8 %), ombre de contact douce.
-- **Lignes :** 0,9 px, opacité 0,7 ; seulement celles qui passent à moins de 13 cm de la carrosserie, et pas le long du flanc côté caméra (la carrosserie doit se lire). Couleur selon |U|/U∞ de 0,3 à 1,4 : bleu, cyan, vert, jaune, rouge.
-- **Impulsions :** une ligne sur trois ; elles avancent selon le temps de transit réel (∫ ds/|U|), deux motifs par boucle.
-- **Fond :** dégradé radial du bleu nuit `#17202F` au noir `#020306`, halo (bloom) réservé aux impulsions.
-- **Caméra :** trois quarts avant, orbite lente en aller-retour de ±10° : la boucle de 6 s (20 images/s) raccorde exactement.
-- **Fichier :** WebP 1600 × 600, moins de 5 Mo (qualité 45, puis 40, 35, 30 si besoin). Version unique, valable en clair comme en sombre.
+- **Voiture :** graphite verni (`#1C222C`, métal 0,6, rugosité 0,22, vernis), reflets d'un studio construit pour l'occasion (bandes lumineuses longues), liseré de lumière froide (Fresnel, `#BCD4FF`) qui détache la silhouette du fond, ombre de contact douce et reflet au sol (la carrosserie retournée sous le sol, 38 % estompés avec la profondeur). Elle occupe environ 70 % de la largeur (de 63 à 73 % selon l'angle).
+- **Pression :** là où l'air frappe l'avant (Cp > 0,25), la carrosserie vire au rouge-orangé `#FF4A14`, légèrement émissif ; les zones d'aspiration (Cp < 0) prennent un bleu très discret.
+- **Lignes :** celles qui passent à moins de 18 cm de la carrosserie, sauf le long du flanc côté caméra (la carrosserie doit se lire). Base fine et discrète : 0,7 px, 25 % de la couleur. Échelle de couleur du bleu profond (air lent, sillage) au cyan, vert, jaune, orange et rouge (air rapide), étalée sur les percentiles 2, 15, 40, 65, 88 et 99 des vitesses affichées (environ 0,42 à 1,22 U∞) : toute l'échelle sert, et l'ordre des vitesses est conservé.
+- **Comètes :** sur chaque ligne, des traînées lumineuses (tête nette, traîne exponentielle) qui avancent selon le temps de transit réel (∫ ds/|U|) : leur vitesse à l'écran est proportionnelle à la vitesse locale de l'air. Trois périodes par boucle, une phase par ligne. Fusion « max » : les bouts de segments ne s'additionnent pas.
+- **Fond :** dégradé radial du bleu nuit `#0F1626` au noir `#03050A`, halo (bloom) réservé aux têtes des comètes.
+- **Caméra :** orbite lente en aller-retour de 36° (de 208° à 244°, du trois-quarts avant au profil), en cosinus : départ et retour adoucis, la boucle de 6 s raccorde exactement. Distance fixe.
+- **Fichier :** WebP 1600 × 600, 90 images (15 images/s), moins de 5 Mo (qualité 42, puis 40, 37, 34, 30 si besoin). À 20 images/s, le détail en mouvement imposait une qualité inférieure à 30. Version unique, valable en clair comme en sombre.

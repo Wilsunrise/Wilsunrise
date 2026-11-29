@@ -14,15 +14,16 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-// Échelle des vitesses : bleu, cyan, vert, jaune, rouge (|U|/U∞ de 0,2 à 1,25).
-const RAMP = ["#1f4fff", "#16c8f0", "#2fe07a", "#ffd630", "#ff3b2a"].map((c) => new THREE.Color(c));
+// Échelle des vitesses : bleu profond (air lent, sillage), cyan, vert, jaune, rouge (air rapide).
+// Elle est étalée sur la vraie plage des vitesses affichées : percentiles calculés dans buildLines.
+const RAMP = ["#1a3cff", "#2484ff", "#12d4f0", "#2be07a", "#d8f03a", "#ffc21f", "#ff6a1a", "#ff1f2a"].map((c) => new THREE.Color(c));
 function ramp(x, out) {
   const t = Math.min(Math.max(x, 0), 1) * (RAMP.length - 1);
   const i = Math.min(Math.floor(t), RAMP.length - 2);
   return out.copy(RAMP[i]).lerp(RAMP[i + 1], t - i);
 }
 
-let O, renderer, scene, camera, composer, bloom, lineGeo, lineMat, L;
+let O, renderer, scene, camera, composer, bloom, cometGeo, L, BOX, DIST;
 
 async function bin(name) {
   return await (await fetch("data/" + name)).arrayBuffer();
@@ -37,6 +38,34 @@ function half(buf, off, n) {           // float16 → float32
   return out;
 }
 
+// Matériau de carrosserie : couleur par sommet (pression), liseré de lumière (Fresnel) qui détache
+// la silhouette, pression positive (air qui frappe l'avant) un peu émissive pour rester lisible.
+// mirror : version reflétée sous le sol, transparente et estompée avec la profondeur.
+function carMaterial(mirror) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, vertexColors: true, metalness: O.metal, roughness: O.rough,
+    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: O.envCar, transparent: mirror, depthWrite: !mirror,
+  });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = { value: new THREE.Color(O.rimColor) };
+    sh.uniforms.rimGain = { value: O.rimGain };
+    sh.uniforms.rimPow = { value: O.rimPow };
+    sh.uniforms.hotGlow = { value: O.cpGlow };
+    sh.uniforms.reflA = { value: mirror ? O.reflection : 1 };
+    sh.uniforms.ground = { value: O.ground };
+    sh.vertexShader = "attribute float hot; varying float vHot; varying float vWY;\n" + sh.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n vHot = hot; vWY = (modelMatrix * vec4(transformed, 1.0)).y;");
+    sh.fragmentShader = "uniform vec3 rimColor; uniform float rimGain, rimPow, hotGlow, reflA, ground; varying float vHot; varying float vWY;\n"
+      + sh.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        float fr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), rimPow);
+        totalEmissiveRadiance += rimColor * rimGain * fr + vColor.rgb * vHot * hotGlow;`)
+      .replace("#include <dithering_fragment>", mirror
+        ? "#include <dithering_fragment>\n gl_FragColor.a = reflA * exp(-(ground - vWY) * 3.0);" : "#include <dithering_fragment>");
+  };
+  return mat;
+}
+
 function buildCar(meta, buf) {
   const nv = meta.car.vertices, nf = meta.car.faces;
   const v = new Float32Array(buf, 0, nv * 3);
@@ -46,21 +75,32 @@ function buildCar(meta, buf) {
   for (let i = 0; i < nv; i++) { pos[3 * i] = v[3 * i]; pos[3 * i + 1] = v[3 * i + 2]; pos[3 * i + 2] = -v[3 * i + 1]; }
   let g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  // pression en reflet discret : teinte de la surface selon Cp (−1 bleu … +1 rouge), très faible
-  const col = new Float32Array(nv * 3), c = new THREE.Color(), base = new THREE.Color(O.carColor);
+  // pression : Cp > 0 (arrêt de l'air, avant) vers le rouge-orangé, Cp < 0 (aspiration) vers un bleu discret
+  const col = new Float32Array(nv * 3), hot = new Float32Array(nv), c = new THREE.Color(), base = new THREE.Color(O.carColor);
+  const warm = new THREE.Color(O.cpHot), cool = new THREE.Color(O.cpCold);
   for (let i = 0; i < nv; i++) {
-    ramp((cp[i] + 1.0) / 2.0, c);
-    c.lerp(base, 1 - O.cpTint);
+    const p = cp[i];
+    if (p > 0) {
+      const t = Math.min(Math.max((p - O.cpFrom) / (1 - O.cpFrom), 0), 1) ** 0.7;
+      c.copy(base).lerp(warm, O.cpTint * t); hot[i] = t;
+    } else {
+      c.copy(base).lerp(cool, O.cpTintCold * Math.min(-p / 1.5, 1)); hot[i] = 0;
+    }
     col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b;
   }
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  g.setAttribute("hot", new THREE.BufferAttribute(hot, 1));
   g.setIndex(new THREE.BufferAttribute(f, 1));
   g = toCreasedNormals(g, O.crease * Math.PI / 180);
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, vertexColors: true, metalness: O.metal, roughness: O.rough,
-    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: O.envCar,
-  });
-  return new THREE.Mesh(g, mat);
+  g.computeBoundingBox();
+  BOX = g.boundingBox.clone();
+  const car = new THREE.Mesh(g, carMaterial(false));
+  // reflet au sol : la même carrosserie, retournée sous le plan du sol
+  const refl = new THREE.Mesh(g, carMaterial(true));
+  refl.scale.y = -1;
+  refl.position.y = 2 * O.ground;
+  refl.renderOrder = -1;
+  return [car, refl];
 }
 
 // Grille d'occupation de la carrosserie (pas h), dilatée de r : « cette ligne passe-t-elle près de la voiture ? »
@@ -85,6 +125,11 @@ function nearCarTest(carPos, r, h = 0.05) {
   };
 }
 
+function quantile(a, q) {
+  const b = Float32Array.from(a).sort();
+  return b[Math.min(b.length - 1, Math.floor(q * b.length))];
+}
+
 function buildLines(meta, buf, carRaw) {
   const np = meta.lines.points, offs = meta.lines.offsets, nl = meta.lines.count;
   const P = new Float32Array(buf, 0, np * 3);
@@ -104,12 +149,10 @@ function buildLines(meta, buf, carRaw) {
   for (const l of keep) nseg += offs[l + 1] - offs[l] - 1;
   const seg = new Float32Array(nseg * 6);
   const speedA = new Float32Array(nseg * 2), tauA = new Float32Array(nseg * 2), phase = new Float32Array(nseg);
-  const pulsed = new Uint8Array(nseg);
   let k = 0;
-  for (const l of keep) {
+  keep.forEach((l, n) => {
     let tau = 0;
-    const ph = ((l * 0.618034) % 1);                   // décalage par ligne : pas d'impulsions alignées
-    const on = keep.indexOf(l) % O.pulseEvery === 0 ? 1 : 0;   // une ligne sur pulseEvery porte des impulsions
+    const ph = (n * 0.618034) % 1;                       // décalage par ligne : comètes jamais alignées
     for (let i = offs[l]; i < offs[l + 1] - 1; i++) {
       const a = i, b = i + 1;
       const ds = Math.hypot(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]);
@@ -117,41 +160,65 @@ function buildLines(meta, buf, carRaw) {
       seg.set([P[3 * a], P[3 * a + 2], -P[3 * a + 1], P[3 * b], P[3 * b + 2], -P[3 * b + 1]], 6 * k);
       speedA[2 * k] = S[a]; speedA[2 * k + 1] = S[b];
       tauA[2 * k] = tau; tauA[2 * k + 1] = t1;
-      phase[k] = ph; pulsed[k] = on;
+      phase[k] = ph;
       tau = t1; k++;
     }
+  });
+  // échelle de couleur étalée sur les percentiles des vitesses affichées (O.pKnots, du plus lent au plus
+  // rapide) : chaque nœud tombe sur un palier régulier de l'échelle, l'ordre des vitesses est conservé.
+  const q = O.pKnots.map((p) => quantile(speedA, p));
+  const level = (s) => {
+    if (s <= q[0]) return 0;
+    for (let i = 1; i < q.length; i++) if (s < q[i]) return (i - 1 + (s - q[i - 1]) / (q[i] - q[i - 1])) / (q.length - 1);
+    return 1;
+  };
+  const hue = new Float32Array(nseg * 6), base = new Float32Array(nseg * 6), c = new THREE.Color();
+  for (let j = 0; j < 2 * nseg; j++) {
+    ramp(level(speedA[j]), c);
+    hue.set([c.r, c.g, c.b], 3 * j);
+    base.set([c.r * O.lineBase, c.g * O.lineBase, c.b * O.lineBase], 3 * j);
   }
-  const g = new LineSegmentsGeometry();
-  g.setPositions(seg);
-  g.setColors(new Float32Array(nseg * 6));
-  const m = new LineMaterial({ vertexColors: true, linewidth: O.lineWidth * O.scale, transparent: true,
-                               opacity: O.lineOpacity, depthWrite: false, worldUnits: false,
-                               blending: O.additive ? THREE.AdditiveBlending : THREE.NormalBlending });
-  m.resolution.set(O.width * O.scale, O.height * O.scale);
-  L = { nseg, speedA, tauA, phase, pulsed, colors: new Float32Array(nseg * 6), kept: keep.length };
-  return [new LineSegments2(g, m), g, m];
+  const make = (colors, width, opacity, additive) => {   // additive : couche des comètes, noir = invisible
+    const g = new LineSegmentsGeometry();
+    g.setPositions(seg);
+    g.setColors(colors);
+    const m = new LineMaterial({ vertexColors: true, linewidth: width * O.scale, transparent: true, opacity,
+                                 depthWrite: false, worldUnits: false });
+    if (additive) {                                       // max : les bouts arrondis qui se chevauchent ne s'additionnent pas
+      m.blending = THREE.CustomBlending;
+      m.blendEquation = THREE.MaxEquation;
+    }
+    m.resolution.set(O.width * O.scale, O.height * O.scale);
+    return [new LineSegments2(g, m), g];
+  };
+  // base fine et discrète, puis comètes par-dessus
+  const [baseLines] = make(base, O.lineWidth, O.lineOpacity, false);
+  const [comets, cg] = make(new Float32Array(nseg * 6), O.cometWidth, 1, true);
+  comets.renderOrder = 2;
+  L = { nseg, tauA, phase, hue, colors: new Float32Array(nseg * 6), kept: keep.length, q };
+  return [baseLines, comets, cg];
 }
 
-function updatePulses(u) {
-  // u ∈ [0, 1) : instant dans la boucle ; impulsions périodiques (k cycles par boucle)
-  const c = new THREE.Color(), col = L.colors;
-  const lam = O.pulseSpacing, w = O.pulseWidth, k = O.pulseCycles;
+function updateComets(u) {
+  // u ∈ [0, 1) : instant dans la boucle. Le motif avance de cometCycles périodes (entier) par boucle :
+  // l'image u = 1 est l'image u = 0. Le motif est réglé en temps de transit, donc chaque comète file
+  // à la vitesse locale de l'air (rapide au-dessus du toit, lente dans le sillage).
+  const col = L.colors, hue = L.hue, lam = O.cometSpacing, tail = O.cometTail, k = O.cometCycles;
+  const gain = O.cometGain, wh = O.cometWhite;
   for (let s = 0; s < L.nseg; s++) {
     for (let e = 0; e < 2; e++) {
       const j = 2 * s + e;
-      let x = L.tauA[j] / lam - k * u + L.phase[s];
-      x -= Math.floor(x);
-      const d = (x - 0.5) / w;
-      const pulse = L.pulsed[s] ? Math.exp(-d * d) : 0;
-      ramp((L.speedA[j] - O.vMin) / (O.vMax - O.vMin), c);
-      const g = O.lineBase + O.pulseGain * pulse;
-      const wh = O.pulseWhite * pulse;                  // cœur de l'impulsion un peu plus blanc
-      col[6 * s + 3 * e] = (c.r * (1 - wh) + wh) * g;
-      col[6 * s + 3 * e + 1] = (c.g * (1 - wh) + wh) * g;
-      col[6 * s + 3 * e + 2] = (c.b * (1 - wh) + wh) * g;
+      let f = k * u - L.tauA[j] / lam + L.phase[s];      // distance derrière la tête, en périodes
+      f -= Math.floor(f);
+      const head = Math.min(f / 0.012, 1);                // tête nette, sans débord vers l'aval
+      const a = head * Math.exp(-f / tail) * gain;
+      const w = wh * Math.exp(-f / (0.25 * tail));        // cœur un peu blanc
+      col[3 * j] = (hue[3 * j] * (1 - w) + w) * a;
+      col[3 * j + 1] = (hue[3 * j + 1] * (1 - w) + w) * a;
+      col[3 * j + 2] = (hue[3 * j + 2] * (1 - w) + w) * a;
     }
   }
-  const a1 = lineGeo.attributes.instanceColorStart.data;
+  const a1 = cometGeo.attributes.instanceColorStart.data;
   a1.array.set(col); a1.needsUpdate = true;
 }
 
@@ -202,21 +269,21 @@ window.setup = async (opts) => {
   scene.environment = pm.fromScene(studio(), 0.02).texture;
   scene.environmentIntensity = O.env;
 
-  const car = buildCar(meta, carBuf);
-  scene.add(car);
-  const [lines, g, m] = buildLines(meta, lineBuf, new Float32Array(carBuf, 0, meta.car.vertices * 3));
-  lineGeo = g; lineMat = m;
-  scene.add(lines);
+  const [car, refl] = buildCar(meta, carBuf);
+  scene.add(car, refl);
+  const [baseLines, comets, cg] = buildLines(meta, lineBuf, new Float32Array(carBuf, 0, meta.car.vertices * 3));
+  cometGeo = cg;
+  scene.add(baseLines, comets);
 
   // sol : très sombre, légère tache de lumière sous la voiture (dégradé radial)
   const fl = new THREE.Mesh(new THREE.CircleGeometry(30, 96), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { c: { value: new THREE.Color(O.floor) }, r: { value: O.floorRadius } },
     vertexShader: "varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-    fragmentShader: "uniform vec3 c; uniform float r; varying vec2 p; void main(){ float a = exp(-dot(p,p)/(r*r)); gl_FragColor = vec4(c, a); }",
+    fragmentShader: "uniform vec3 c; uniform float r; varying vec2 p; void main(){ float a = exp(-dot(p,p)/(r*r)); gl_FragColor = vec4(c, a * 0.85); }",
   }));
   fl.rotation.x = -Math.PI / 2;
-  fl.position.set(1.6, -0.318, 0);
+  fl.position.set(1.6, O.ground - 0.001, 0);
   scene.add(fl);
 
   // ombre de contact : ellipse sombre et floue sous la caisse (la voiture ne flotte pas)
@@ -228,7 +295,7 @@ window.setup = async (opts) => {
   }));
   sh.rotation.x = -Math.PI / 2;
   sh.scale.set(5.6, 2.6, 1);
-  sh.position.set(1.59, -0.316, 0);
+  sh.position.set(1.59, O.ground + 0.001, 0);
   scene.add(sh);
 
   const key = new THREE.DirectionalLight(0xffffff, O.key);
@@ -244,19 +311,44 @@ window.setup = async (opts) => {
   bloom = new UnrealBloomPass(new THREE.Vector2(O.width * O.scale, O.height * O.scale), O.bloom, O.bloomRadius, O.bloomThreshold);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  // distance fixe : la voiture occupe en moyenne `fill` de la largeur aux deux bouts de l'orbite
+  DIST = Math.sqrt(fitDist(O.camAz - O.camSwing) * fitDist(O.camAz + O.camSwing));
   window.meta = meta;
-  return { lines: L.nseg, kept: L.kept, total: meta.lines.count, verts: meta.car.vertices };
+  return { lines: L.nseg, kept: L.kept, total: meta.lines.count, verts: meta.car.vertices, q: L.q,
+           dist: DIST, fill: [carWidth(O.camAz - O.camSwing, DIST), carWidth(O.camAz, DIST), carWidth(O.camAz + O.camSwing, DIST)] };
 };
 
-window.renderFrame = (u) => {
-  // orbite lente en aller-retour (cosinus) : la boucle raccorde exactement
-  const az = (O.camAz + O.camSwing * Math.cos(2 * Math.PI * u)) * Math.PI / 180;
-  const el = O.camEl * Math.PI / 180;
+function place(azDeg, dist) {
+  const az = azDeg * Math.PI / 180, el = O.camEl * Math.PI / 180;
   const t = new THREE.Vector3(...O.target);
-  camera.position.set(t.x + O.camDist * Math.cos(el) * Math.cos(az), t.y + O.camDist * Math.sin(el),
-                      t.z + O.camDist * Math.cos(el) * Math.sin(az));
+  camera.position.set(t.x + dist * Math.cos(el) * Math.cos(az), t.y + dist * Math.sin(el),
+                      t.z + dist * Math.cos(el) * Math.sin(az));
   camera.lookAt(t);
-  updatePulses(u);
+  camera.updateMatrixWorld();
+}
+
+// part de la largeur de l'image occupée par la carrosserie (coins de sa boîte englobante)
+function carWidth(azDeg, dist) {
+  place(azDeg, dist);
+  let lo = Infinity, hi = -Infinity;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < 8; i++) {
+    v.set(i & 1 ? BOX.max.x : BOX.min.x, i & 2 ? BOX.max.y : BOX.min.y, i & 4 ? BOX.max.z : BOX.min.z).project(camera);
+    lo = Math.min(lo, v.x); hi = Math.max(hi, v.x);
+  }
+  return (hi - lo) / 2;
+}
+
+function fitDist(azDeg) {
+  let d = 8;
+  for (let i = 0; i < 6; i++) d *= carWidth(azDeg, d) / O.fill;
+  return d;
+}
+
+window.renderFrame = (u) => {
+  // orbite lente en aller-retour (cosinus, adouci aux deux bouts) : la boucle raccorde exactement
+  place(O.camAz + O.camSwing * Math.cos(2 * Math.PI * u), DIST);
+  updateComets(u);
   composer.render();
   return renderer.domElement.toDataURL("image/png");
 };
