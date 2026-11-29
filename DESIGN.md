@@ -127,7 +127,7 @@ Interdits :
   - de jour, une lueur très lente autour du soleil (opacité de 0,5 à 1, 12 s) ;
   - de nuit, le scintillement des étoiles (opacité de 0,25 à 0,95, cycles de 6, 7 et 9 s, décalés).
 - **Cote de la bannière :** « ø 200 », le diamètre du cercle extérieur, de jour seulement. C'est une cote de dessin, pas une donnée de lieu.
-- **Simulation 02 :** WebP animé (voir section 9), boucle exacte sur deux périodes de lâcher.
+- **Simulation 02 :** WebP animé (voir section 10), boucle de 7 s ; deux périodes du sillage quand il est périodique, sinon raccord par un fondu de 0,5 s.
 - **`prefers-reduced-motion` :** toutes les animations sont déclarées dans `@media (prefers-reduced-motion: no-preference)`. Sans animation, les styles par défaut donnent l'**état final** : la scène est complète et figée.
 
 ## 6. Maquette du README
@@ -142,12 +142,13 @@ Largeur cible : 840 px. Toutes les images sont en pleine largeur (`width="100%"`
 │━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
 │ simulation numérique — mécanique des fluides — thermique   │
 └────────────────────────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────┐  02 simulation 1600×670 (WebP animé)
-│ WILSUNRISE / 02             VORTICITÉ · SIMULATION DU JOUR │  allée de Kármán derrière
-│      ╲▁▁ α                ◜◝   ◟◞   ◜◝   ◟◞              │  un NACA 0012 en incidence,
-│        ╲__c__╱                                             │  profil coté comme un plan
+┌────────────────────────────────────────────────────────────┐  02 simulation 1600×696 (WebP animé)
+│ WILSUNRISE / 02          ■ STRIOSCOPIE (…)  ■ TEMPÉRATURE  │  choc détaché courbe devant
+│      (    ◤▔▔◥  ¦D        ◜◝   ◟◞   ◜◝   ◟◞              │  une capsule type Apollo,
+│      (    ◣▁▁◢  ¦                                          │  sillage instationnaire
 │━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
-│ NACA 0012 · α · Re · LBM D2Q9 · date     ■ horaire ■ anti… │  légende mono
+│ Capsule type Apollo, section 2D · Mach · incidence · date  │  légende mono, 2 lignes
+│ Euler 2D, gaz parfait · HLLC/MUSCL · mailles · écart Billig│
 └────────────────────────────────────────────────────────────┘
   Note <sub> sur le calcul, puis contact (Markdown) : LinkedIn
 ```
@@ -170,7 +171,7 @@ Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite su
 ### Données
 
 - La bannière est datée du jour par `generator/banner.py`. Elle n'affiche aucun lieu.
-- La simulation 02 est recalculée chaque nuit par `generator/flow.py` (section 9).
+- La simulation 02 est recalculée chaque nuit par `generator/reentry.py` (section 10). `generator/flow.py` (section 9) reste dans le dépôt mais n'est plus lancé.
 - Les commits de mise à jour sont signés par `github-actions[bot]`, jamais au nom de Wilson. Ils ne gonflent donc pas son graphe de contributions.
 - Rien ne vient des dépôts privés : ni nom, ni description, ni contenu.
 
@@ -181,7 +182,8 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 | N° | Fichier | Taille | Animé | Générateur | État |
 |---|---|---|---|---|---|
 | 01 | `banner-*.svg` | 840×260 | oui (CSS) | `generator/banner.py` | fait |
-| 02 | `flow-*.webp` | 1600×670 | oui (WebP, 7 s) | `generator/flow.py` | fait |
+| 02 | `reentry-*.webp` | 1600×696 | oui (WebP, 7 s) | `generator/reentry.py` | fait |
+| — | `flow-*.webp` | 1600×670 | oui (WebP, 7 s) | `generator/flow.py` | plus affiché |
 
 ## 8. Vérification
 
@@ -192,7 +194,7 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - instants 0,5 s, 2 s et 4 s ;
 - une capture « mouvement réduit », prise en ouvrant le SVG directement, car l'émulation de Playwright n'atteint pas un SVG chargé par `<img>`.
 
-## 9. Simulation (02)
+## 9. Ancienne simulation : profil NACA (`flow.py`, plus affichée)
 
 ### Calcul
 
@@ -213,3 +215,24 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 - **Cadre :** bord `line` et coins arrondis comme les SVG (coins transparents).
 - **Fichier :** WebP animé, 1600 × 670, 24 images/s, moins de 5 Mo. Encodé image par image (encodeur WebP de Pillow, version fixée) : la mémoire ne dépend pas du nombre d'images (pic mesuré d'environ 0,7 Go). Qualité 45 ; si un fichier dépasse 4,9 Mo, le rendu recommence à 35 puis 25.
 - **Traceurs :** 8 000 particules. Plus de traceurs rend le fichier nettement plus lourd (36 000 : plus de 9 Mo).
+
+## 10. Simulation (02) : capsule en rentrée atmosphérique
+
+### Calcul
+
+- **Équations :** Euler 2D compressibles, gaz parfait (γ = 1,4). Volumes finis sur maillage cartésien, numpy seul, float32. Section plane d'une capsule, pas un calcul axisymétrique : la légende dit « section 2D ».
+- **Schéma :** flux HLLC (Toro), remplacé par HLL dans les mailles voisines d'un choc fort (rapport de pression > 3 sur 3 × 3 mailles), le remède classique au « carbuncle » du choc détaché sur maillage aligné. Reconstruction MUSCL des variables primitives avec limiteur de van Leer, retour à l'ordre 1 sur une face si la reconstruction donne une densité ou une pression négative. Runge-Kutta SSP d'ordre 3 (Shu-Osher), CFL 0,45.
+- **Capsule :** forme type Apollo, diamètre D : bouclier en calotte sphérique de rayon 1,2 D, épaulement torique de 0,05 D, arrière conique à 33°, culot plat de rayon 0,12 D. Frontière immergée à cellules fantômes : chaque cellule fantôme reçoit l'état interpolé à son image miroir par rapport à la paroi, vitesse normale inversée (paroi glissante).
+- **Domaine :** 640 × 240 mailles (8 D × 3 D), D = 80 mailles. Entrée supersonique à gauche, sorties à gradient nul ailleurs.
+- **Jour :** Mach entre 6,0 et 10,0, incidence entre 2,0° et 8,0°, tirés de l'empreinte SHA-256 de la date.
+- **Déroulé :** 25 D/u∞ de mise en régime sur la grille grossière (320 × 120), passage sur la grille fine, 2 D/u∞ de réajustement, 5 D/u∞ de mesure de la période du sillage (autocorrélation de la vitesse transverse sur l'axe, 2,3 D derrière le nez). Si le pic d'autocorrélation dépasse 0,8, la boucle couvre deux périodes ; sinon 3,7 D/u∞. L'écart de raccord est mesuré ; s'il dépasse trois fois l'écart entre deux images voisines (ou sans période nette), la boucle se raccorde par un fondu de 12 images (0,5 s).
+- **Validation, chaque nuit :** cylindre au même Mach, sur deux maillages (R = 20 et 40 mailles), jusqu'à l'état stationnaire. Distance de détachement du choc sur la ligne d'arrêt (densité à mi-chemin du saut d'un choc droit), comparée à la corrélation de Billig (1967) pour un cylindre : Δ/R = 0,386 exp(4,67/M²). La pression d'arrêt est aussi comparée à la formule de Rayleigh (tube de Pitot). L'écart sur la grille fine est écrit dans la légende. Billig n'est pas appliqué à la capsule elle-même : la corrélation vaut pour un cylindre ou une sphère, pas pour une calotte de grand rayon dont le point sonique est à l'épaulement.
+- Tout est écrit dans `data/reentry.json` : paramètres, période, raccord, détachement du choc sur la capsule, validation, temps de calcul, pic de mémoire, poids des fichiers, texte alternatif.
+
+### Rendu
+
+- **Strioscopie numérique :** log(1 + |∇ρ| / 0,8 ρ∞/D), échelle fixée sur la première image (99,7ᵉ centile), en tons dorés : nuit `#0A0F1E` → `#4A3A1E` → `#C99A45` → `#F6E3B4` ; jour `#FBF6EF` → `#E6D3A8` → `#A8792A` → `#5C3E0C`.
+- **Température :** T/T₀ (T₀ : température d'arrêt), seulement dans le gaz de choc devant le bouclier (moins de 0,62 D de la paroi, en avant de l'épaulement). Orange incandescent : nuit `#E2551B` → `#F59A4A` (plus chaud = plus clair), jour `#F59A4A` → `#E2551B`.
+- **Capsule :** plan coté : plein au fond, contour net en `ink`, axe en trait mixte, arc d'incidence « i » à l'intérieur, une seule cote (le diamètre, « D = 80 ») en arrière du culot, lignes de rappel parallèles à l'axe.
+- **Cartouche et légende :** IBM Plex Mono. `WILSUNRISE / 02` en haut à gauche, clé des couleurs en haut à droite. Sous l'horizon, deux lignes : capsule type Apollo, section 2D, Mach, incidence, date du calcul ; Euler 2D gaz parfait, HLLC/MUSCL, maillage, écart du choc à Billig. Aucun logo, aucune mention d'agence spatiale.
+- **Fichier :** WebP animé 1600 × 696, 24 images/s, 7 s, moins de 5 Mo, encodé image par image. Qualité 50 ; au-delà de 4,9 Mo, nouveau rendu à 40 puis 30.

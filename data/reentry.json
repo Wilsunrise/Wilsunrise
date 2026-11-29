@@ -1,0 +1,73 @@
+{
+ "date": "2026-11-29",
+ "body": "capsule type Apollo, section plane 2D",
+ "geometry_d": {
+  "nose_radius": 1.2,
+  "shoulder_radius": 0.05,
+  "aft_cone_half_angle_deg": 33.0,
+  "base_radius": 0.12
+ },
+ "mach": 6.66,
+ "alpha_deg": 7.28,
+ "gamma": 1.4,
+ "method": "Euler 2D, volumes finis, HLLC (HLL près des chocs forts), MUSCL van Leer, SSP-RK3, cellules fantômes",
+ "grid": [
+  640,
+  240
+ ],
+ "d_cells": 80,
+ "coarse_grid": [
+  320,
+  120
+ ],
+ "steps_coarse": 4037,
+ "steps_fine": 3712,
+ "wake_period_d_over_u": 1.391,
+ "wake_autocorr_peak": 0.646,
+ "periodic": false,
+ "loop_d_over_u": 3.7,
+ "seam_over_frame_step": 10.63,
+ "fade_frames": 12,
+ "standoff_capsule_over_d": 0.397,
+ "validation_cylinder": [
+  {
+   "r_cells": 20,
+   "grid": [
+    52,
+    96
+   ],
+   "steps": 2182,
+   "seconds": 4.7,
+   "standoff_over_r": 0.457,
+   "billig_over_r": 0.4289,
+   "gap_pct": 6.57,
+   "p0_over_pinf": 56.77,
+   "rayleigh_p0_over_pinf": 57.57,
+   "p0_gap_pct": -1.39
+  },
+  {
+   "r_cells": 40,
+   "grid": [
+    104,
+    192
+   ],
+   "steps": 4671,
+   "seconds": 35.8,
+   "standoff_over_r": 0.442,
+   "billig_over_r": 0.4289,
+   "gap_pct": 3.07,
+   "p0_over_pinf": 56.99,
+   "rayleigh_p0_over_pinf": 57.57,
+   "p0_gap_pct": -1.01
+  }
+ ],
+ "sim_seconds": 297.5,
+ "render_seconds": 42.6,
+ "peak_rss_mb": 582,
+ "webp_quality": 50,
+ "webp_light_bytes": 2512612,
+ "webp_dark_bytes": 2723850,
+ "frames": 168,
+ "fps": 24,
+ "alt": "Simulation numérique d'une capsule de forme type Apollo (section 2D) en rentrée atmosphérique, Mach 6,7, incidence 7,3°, équations d'Euler en gaz parfait : choc détaché courbe devant le bouclier et sillage instationnaire, en strioscopie numérique dorée ; gaz de choc chaud près du bouclier en orange. Calcul du 29.11.2026."
+}

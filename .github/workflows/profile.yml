@@ -1,7 +1,8 @@
 name: Profil quotidien
 
-# Bannière (datée du jour) et simulation LBM de l'écoulement autour d'un profil NACA
-# (incidence tirée de la date), puis test anti-fuite.
+# Bannière (datée du jour) et simulation Euler 2D d'une capsule en rentrée atmosphérique
+# (Mach et incidence tirés de la date), puis test anti-fuite.
+# generator/flow.py (profil NACA, LBM) reste dans le dépôt mais n'est plus lancé.
 # Un seul commit du bot par jour, et seulement si une image ou les données ont changé.
 # Les cartes de statistiques (fetch_github, cards, city) ne sont plus lancées : leurs
 # générateurs restent dans le dépôt pour l'instant, mais le README ne les affiche plus.
@@ -34,8 +35,8 @@ jobs:
       - name: Bannière
         run: python generator/banner.py
 
-      - name: Simulation (LBM D2Q9, quelques minutes de calcul)
-        run: python generator/flow.py
+      - name: Simulation (Euler 2D, capsule en rentrée, une dizaine de minutes de calcul)
+        run: python generator/reentry.py
 
       - name: Textes alternatifs du README (<title> des SVG, data/*.json des WebP)
         run: python generator/readme_alt.py
