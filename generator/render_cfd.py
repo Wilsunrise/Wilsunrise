@@ -47,20 +47,36 @@ LOOK = {
     "fov": 28, "camAz": 226, "camSwing": 18, "camEl": 10, "fill": 0.68, "target": [1.6, 0.12, 0.0],
 }
 
-# Avion (NASA CRM, symétrisé) : même style ; pas de sol, échelle × 15 environ, vue de trois-quarts
-# arrière en légère plongée (orbite de 6° à 30° derrière l'avion, 13° au-dessus). Lignes du tourbillon
-# (bout d'aile) gardées si elles font au moins un demi-tour autour du cœur ; les autres lignes s'arrêtent
-# 14 m derrière le bord de fuite, en fondu.
+# Avion (NASA CRM avec empennage, symétrisé) : même style que la voiture (comètes, échelle, fond, liseré,
+# carte de pression), sans sol. Affiché à plat : la scène est tournée de l'incidence du calcul (l'air arrive
+# par en dessous). Métal satiné gris clair ; lumière principale de face haute, du côté de la caméra ;
+# contre-jour froid ; appoint par en dessous. Caméra au téléobjectif (14°) : trois-quarts avant, 20° du nez, 14° par en dessous ;
+# orbite lente qui passe au-dessus (+23° de profil) jusqu'au trois-quarts arrière (35° de la queue, +12°),
+# où les spirales se révèlent, puis retour. La distance est recalculée à chaque image : l'avion occupe
+# 74 à 76 % de la largeur. Lignes longues (les deux moitiés de chaque ligne recollées) : de 12 m devant le
+# nez (8 m devant le bout d'aile pour les lignes du tourbillon) jusqu'à 24 m derrière l'avion, en fondu aux
+# deux bouts ; dans le sillage du bout d'aile, seules les lignes qui font au moins un demi-tour autour du
+# cœur sont gardées.
 LOOK_PLANE = LOOK | {
     "ground": None, "files": {"meta": "plane.json", "body": "plane-body.bin", "lines": "plane-lines.bin"},
-    "nearCar": 0, "sideCut": None, "coreLead": 3.0, "wakeCut": 14, "fade": 10, "minTurns": 0.5, "glowX": 1.0, "glowY": 0.5,
-    "cometSpacing": 18, "cometTail": 0.12, "cometGain": 1.4,
-    "fov": 28, "camAz": 18, "camSwing": 12, "camEl": 13, "fill": 0.74, "target": [55.0, 5.0, -3.0],
-    "near": 1.0, "far": 2000, "distGuess": 150,
+    "nearCar": 0, "sideCut": None, "minTurns": 0.5, "joinHalves": True, "level": True,
+    "lead": 12, "tipLead": 8, "trail": 24, "fade": 12, "tipFamilies": ["streamLinesTip", "streamLinesCore"],
+    "carColor": "#b0b8c2", "metal": 0.3, "rough": 0.45, "clearcoat": 0.05, "clearcoatRough": 0.5,
+    "envCar": 1.6, "rimGain": 0.3,
+    "key": 1.0, "keyPos": [-50, 60, 40], "rim": 0.3, "rimPos": [70, 15, -40], "under": 0.55, "underPos": [-30, -60, 20],
+    "glowX": 1.0, "glowY": 0.5, "bloomThreshold": 0.95,
+    "cometSpacing": 24, "cometTail": 0.12, "cometGain": 1.4,
+    "fov": 14, "camAz": 95, "camSwing": 60, "camEl": -1, "camElSwing": -13, "camElMid": 24,
+    "fill": 0.75, "fillSwing": 0.01, "fitVerts": True, "fitEach": True,
+    "target": [36.0, 5.0, 0.0],
+    "near": 1.0, "far": 4000, "distGuess": 250,
 }
-PIECES = {   # réglages, nom du WebP, méta du calcul
-    "voiture": (LOOK, "cfd-car.webp", "cfd.json"),
-    "avion": (LOOK_PLANE, "plane.webp", "plane.json"),
+# Par pièce : réglages, nom du WebP, méta du calcul, durée de la boucle (s), images par seconde.
+# Avion : orbite de 120° en azimut, 9 s pour qu'elle reste lente ; 12 images/s pour rester sous 5 Mo
+# (la caméra bouge : chaque image change entièrement).
+PIECES = {
+    "voiture": (LOOK, "cfd-car.webp", "cfd.json", 6, 15),
+    "avion": (LOOK_PLANE, "plane.webp", "plane.json", 9, 12),
 }
 
 
@@ -128,11 +144,16 @@ def render(data: Path, look: dict, times: list[float], width: int, height: int, 
         page.goto(HOST + "scene.html")
         page.wait_for_function("window.ready === true")
         info = page.evaluate("o => window.setup(o)", opts)
-        print(f"  scène : {info['kept']}/{info['total']} lignes gardées, {info['lines']} segments, {info['verts']} sommets ; "
+        print(f"  scène : {info['kept']}/{info['total']} lignes gardées ({info.get('joined') or 0} moitiés recollées), {info['lines']} segments, {info['verts']} sommets ; "
               f"vitesses aux percentiles {look['pKnots']} = {[round(x, 3) for x in info['q']]} ; "
               f"distance {info['dist']:.2f} m, largeur {[round(x, 2) for x in info['fill']]} ; WebGL :",
               page.evaluate("""() => { const g = document.createElement('canvas').getContext('webgl2');
                 const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; }"""))
+        if look.get("fitEach"):              # avion : cadre aux quatre instants de la planche
+            for u in (0, 0.25, 0.5, 0.75):
+                bx = page.evaluate("u => window.bounds(u)", u)
+                fmt = lambda b: "x %+.2f…%+.2f y %+.2f…%+.2f" % tuple(b)
+                print(f"  u={u:.2f} az {bx['view'][0]:.0f}° él {bx['view'][2]:+.0f}° : avion {fmt(bx['body'])} ; tourbillons {fmt(bx['vortex'])}")
         for k, u in enumerate(times):
             url = page.evaluate("u => window.renderFrame(u)", u)
             im = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
@@ -152,8 +173,8 @@ def main() -> None:
     ap.add_argument("--piece", choices=PIECES, default="voiture")
     ap.add_argument("--data", type=Path, required=True, help="dossier du calcul exporté (méta JSON, surface, lignes)")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--seconds", type=float, default=6)
-    ap.add_argument("--fps", type=int, default=15)   # 90 images : qualité 40 sous 5 Mo
+    ap.add_argument("--seconds", type=float, help="durée de la boucle (par défaut : celle de la pièce)")
+    ap.add_argument("--fps", type=int, help="images par seconde (par défaut : celles de la pièce)")
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=600)
     ap.add_argument("--scale", type=int, default=2)
@@ -163,7 +184,8 @@ def main() -> None:
     ap.add_argument("--summary", type=Path, help="écrit aussi le résumé du README (data/cfd.json)")
     args = ap.parse_args()
 
-    base, webp_name, meta_name = PIECES[args.piece]
+    base, webp_name, meta_name, seconds, fps = PIECES[args.piece]
+    args.seconds, args.fps = args.seconds or seconds, args.fps or fps
     look = dict(base)
     for kv in args.set:
         k, v = kv.split("=", 1)
@@ -235,17 +257,18 @@ def write_summary_plane(meta: dict, path: Path) -> None:
         "geometry": meta["geometry"], "u_inf_ms": case["u_inf"], "u_inf_kmh": round(case["u_inf"] * 3.6),
         "alpha_deg": case["alpha_deg"], "reynolds_cref": round(case["reynolds_c"]),
         "cells_half_model": meta["cells_half_model"], "iterations": c["iterations"],
-        "cz": round(c["cl"], 3), "cx": round(c["cd"], 4), "cx_std_last": round(c["cd_std_last"], 4),
+        "cz": round(c["cl"], 4), "cx": round(c["cd"], 4), "cx_std_last": round(c["cd_std_last"], 4),
         "mesh_seconds": meta.get("run", {}).get("mesh_seconds"), "solve_seconds": meta.get("run", {}).get("solve_seconds"),
         "lines_total": meta["lines"]["count"], "webp_bytes": meta["render"]["webp_bytes"],
         "loop_seconds": meta["render"]["seconds"], "fps": meta["render"]["fps"],
     }
     s["alt"] = (f"Calcul OpenFOAM de l'écoulement autour d'un avion de ligne de recherche (NASA Common Research "
-                f"Model, aile et fuselage) au décollage, {s['u_inf_kmh']} km/h, incidence {fr(case['alpha_deg'], 0)}° : "
-                f"vu de trois-quarts arrière, les lignes de courant s'enroulent en spirale derrière chaque bout d'aile "
-                f"(tourbillons marginaux) et filent sur l'extrados, colorées du bleu (air lent) au rouge (air rapide), "
-                f"parcourues de traînées lumineuses à la vitesse locale de l'air ; Cz calculé {fr(c['cl'], 2)}, "
-                f"Cx {fr(c['cd'], 3)}.")
+                f"Model : aile, fuselage et empennage horizontal) au décollage, {s['u_inf_kmh']} km/h, incidence "
+                f"{fr(case['alpha_deg'], 0)}° : l'avion gris métal est vu de trois-quarts avant, par en dessous, puis la "
+                f"caméra tourne lentement vers l'arrière ; les lignes de courant glissent sur l'aile et le fuselage, "
+                f"s'enroulent en spirale derrière chaque bout d'aile (tourbillons marginaux) et filent loin derrière, "
+                f"colorées du bleu (air lent) au rouge (air rapide) et parcourues de traînées lumineuses à la vitesse "
+                f"locale de l'air ; Cz calculé {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{path} : Cz {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}")

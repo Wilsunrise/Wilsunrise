@@ -24,10 +24,20 @@ function ramp(x, out) {
   return out.copy(RAMP[i]).lerp(RAMP[i + 1], t - i);
 }
 
-let O, renderer, scene, camera, composer, bloom, cometGeo, L, BOX, DIST;
+let O, renderer, scene, camera, composer, bloom, cometGeo, L, BOX, BODY, DIST, TARGET;
 
 async function bin(name) {
   return await (await fetch("data/" + name)).arrayBuffer();
+}
+
+// avion à plat pour l'image (O.level) : le calcul cabre l'avion de alpha et fait venir l'air selon x ;
+// on annule ce cabré pour toute la scène (avion et lignes), autour du point de référence des moments.
+// Simple changement de point de vue : l'air arrive alors par en dessous, avec l'incidence du calcul.
+let LEVEL = null;
+function levelXZ(x, z) {
+  if (!LEVEL) return [x, z];
+  const [cx, cz, c, s] = LEVEL, rx = x - cx, rz = z - cz;
+  return [cx + rx * c - rz * s, cz + rx * s + rz * c];
 }
 
 function half(buf, off, n) {           // float16 → float32
@@ -45,7 +55,8 @@ function half(buf, off, n) {           // float16 → float32
 function carMaterial(mirror) {
   const mat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff, vertexColors: true, metalness: O.metal, roughness: O.rough,
-    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: O.envCar, transparent: mirror, depthWrite: !mirror,
+    clearcoat: O.clearcoat ?? 1, clearcoatRoughness: O.clearcoatRough ?? 0.04, envMapIntensity: O.envCar,
+    transparent: mirror, depthWrite: !mirror,
   });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.rimColor = { value: new THREE.Color(O.rimColor) };
@@ -73,7 +84,10 @@ function buildCar(meta, buf) {
   const f = new Uint32Array(buf, nv * 12, nf * 3);
   const cp = half(buf, nv * 12 + nf * 12, nv);
   const pos = new Float32Array(nv * 3);
-  for (let i = 0; i < nv; i++) { pos[3 * i] = v[3 * i]; pos[3 * i + 1] = v[3 * i + 2]; pos[3 * i + 2] = -v[3 * i + 1]; }
+  for (let i = 0; i < nv; i++) {
+    const [x, z] = levelXZ(v[3 * i], v[3 * i + 2]);
+    pos[3 * i] = x; pos[3 * i + 1] = z; pos[3 * i + 2] = -v[3 * i + 1];
+  }
   let g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   // pression : vraie carte en dégradé. Rouge-orangé seulement au point d'arrêt (Cp ≈ 1), orange, puis jaune,
@@ -101,6 +115,7 @@ function buildCar(meta, buf) {
   g.setIndex(new THREE.BufferAttribute(f, 1));
   g = toCreasedNormals(g, O.crease * Math.PI / 180);
   g.computeBoundingBox();
+  BODY = g;
   BOX = g.boundingBox.clone();
   const car = new THREE.Mesh(g, carMaterial(false));
   // reflet au sol : la même carrosserie, retournée sous le plan du sol
@@ -138,10 +153,61 @@ function quantile(a, q) {
   return b[Math.min(b.length - 1, Math.floor(q * b.length))];
 }
 
+// Lignes suivies dans les deux sens (avion) : OpenFOAM écrit deux moitiés, vers l'amont et vers l'aval de
+// la graine. On recolle chaque paire (fin de l'une à moins de `tol` m du début de l'autre, même famille) en
+// une seule ligne continue. Une ligne recollée est masquée si l'une de ses moitiés l'est (hideLines).
+function joinHalves(meta, P0, S0, tol = 0.2) {
+  const offs0 = meta.lines.offsets, n0 = meta.lines.count, fam0 = meta.lines.family;
+  const hidden0 = new Set(O.hideLines || []);
+  const key = (x, y, z) => `${Math.round(x / tol)},${Math.round(y / tol)},${Math.round(z / tol)}`;
+  const firsts = new Map();
+  for (let l = 0; l < n0; l++) {
+    const i = offs0[l];
+    for (const dx of [-tol, 0, tol]) for (const dy of [-tol, 0, tol]) for (const dz of [-tol, 0, tol]) {
+      const k = key(P0[3 * i] + dx, P0[3 * i + 1] + dy, P0[3 * i + 2] + dz);
+      if (!firsts.has(k)) firsts.set(k, []);
+      firsts.get(k).push(l);
+    }
+  }
+  const next = new Int32Array(n0).fill(-1), prev = new Uint8Array(n0);
+  for (let l = 0; l < n0; l++) {
+    const i = offs0[l + 1] - 1;
+    for (const m of firsts.get(key(P0[3 * i], P0[3 * i + 1], P0[3 * i + 2])) || []) {
+      const j = offs0[m];
+      if (m === l || prev[m] || fam0[m] !== fam0[l]) continue;
+      if (Math.hypot(P0[3 * i] - P0[3 * j], P0[3 * i + 1] - P0[3 * j + 1], P0[3 * i + 2] - P0[3 * j + 2]) > tol) continue;
+      next[l] = m; prev[m] = 1; break;
+    }
+  }
+  const P = new Float32Array(P0.length), S = new Float32Array(S0.length), offs = [0], family = [], hide = [];
+  let k = 0;
+  for (let l = 0; l < n0; l++) {
+    if (prev[l]) continue;
+    let hid = false;
+    for (let m = l; m >= 0; m = next[m]) {
+      hid = hid || hidden0.has(m);
+      for (let i = offs0[m]; i < offs0[m + 1]; i++, k++) {
+        P[3 * k] = P0[3 * i]; P[3 * k + 1] = P0[3 * i + 1]; P[3 * k + 2] = P0[3 * i + 2]; S[k] = S0[i];
+      }
+    }
+    if (hid) hide.push(offs.length - 1);
+    offs.push(k); family.push(fam0[l]);
+  }
+  return { P, S, offs, nl: offs.length - 1, family, hide, joined: n0 - (offs.length - 1) };
+}
+
 function buildLines(meta, buf, carRaw) {
-  const np = meta.lines.points, offs = meta.lines.offsets, nl = meta.lines.count;
-  const P = new Float32Array(buf, 0, np * 3);
-  const S = half(buf, np * 12, np);
+  let np = meta.lines.points, offs = meta.lines.offsets, nl = meta.lines.count;
+  let P = new Float32Array(buf, 0, np * 3);
+  let S = half(buf, np * 12, np);
+  let joined = 0;
+  if (O.joinHalves && meta.lines.family) {
+    const J = joinHalves(meta, P, S);
+    ({ P, S, offs, nl } = J);
+    meta.lines.family = J.family;
+    O.hideLines = J.hide;
+    joined = J.joined;
+  }
   // on garde les lignes qui passent près de la carrosserie (et une sur `every`)
   const near = O.nearCar > 0 ? nearCarTest(carRaw, O.nearCar, O.nearGrid ?? 0.05) : () => true;
   const sideCut = O.sideCut ?? Infinity;
@@ -154,42 +220,36 @@ function buildLines(meta, buf, carRaw) {
     // flanc côté caméra (y > sideCut en moyenne) : laissé libre pour que la carrosserie se lise
     if (ok && ySum / (offs[l + 1] - offs[l]) <= sideCut) keep.push(l);
   }
-  // lignes du cœur du tourbillon (avion) : suivies vers l'amont jusqu'à l'entrée du domaine, elles
-  // forment un faisceau serré ; on ne les montre qu'à partir de coreLead mètres avant le bout d'aile.
-  // On les reconnaît à leur départ, loin en amont du nez (les autres graines partent près de l'avion).
-  const start = new Int32Array(nl + 1);
-  for (let l = 0; l <= nl; l++) start[l] = offs[l];
-  if (O.coreLead != null && meta.case && meta.case.landmarks) {
-    const xFar = meta.case.bbox[0][0] - 10, xFrom = meta.case.landmarks.tip_le[0] - O.coreLead;
+  // fenêtre d'affichage (avion) : les lignes, suivies dans les deux sens, partent de l'entrée du domaine ;
+  // on les montre de `lead` mètres devant le nez (lignes du bout d'aile : `tipLead` mètres devant le bord
+  // d'attaque du bout d'aile, sinon elles forment un faisceau serré) jusqu'à `trail` mètres derrière l'avion,
+  // avec un fondu sur `fade` mètres aux deux extrémités. vis[i] : poids d'affichage de chaque point (1 = plein).
+  const start = new Int32Array(nl + 1), end = new Int32Array(nl + 1), vis = new Float32Array(np).fill(1);
+  for (let l = 0; l < nl; l++) { start[l] = offs[l]; end[l] = offs[l + 1]; }
+  const fam = meta.lines.family, names = meta.lines.families || [];
+  const tipFam = new Set((O.tipFamilies || []).map((n) => names.indexOf(n)));
+  const isTip = (l) => !!fam && tipFam.has(fam[l]);
+  if (O.lead != null && meta.case) {
+    const xNose = meta.case.bbox[0][0] - O.lead, xTip = meta.case.landmarks.tip_le[0] - O.tipLead;
+    const xTo = meta.case.bbox[1][0] + O.trail;
+    const len = (i) => Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]);
     for (const l of keep) {
-      if (P[3 * offs[l]] >= xFar) continue;
+      const xFrom = isTip(l) ? xTip : xNose;
       let i = offs[l];
       while (i < offs[l + 1] - 2 && P[3 * i] < xFrom) i++;
       start[l] = i;
-    }
-  }
-  // fin des lignes (avion) : celles qui ne passent pas par le bout d'aile s'arrêtent wakeCut mètres derrière
-  // le bord de fuite du bout d'aile ; les lignes du tourbillon vont jusqu'au bout. Les deux s'éteignent en
-  // fondu sur `fade` mètres. vis[i] : poids d'affichage de chaque point (1 = plein).
-  const end = new Int32Array(nl + 1), vis = new Float32Array(np).fill(1);
-  for (let l = 0; l <= nl; l++) end[l] = l < nl ? offs[l + 1] : 0;
-  if (O.wakeCut != null && meta.case && meta.case.landmarks) {
-    const b = meta.case.landmarks.semispan, xt = meta.case.landmarks.tip_te[0];
-    for (const l of keep) {
-      let tip = false;
-      for (let i = start[l]; i < offs[l + 1] && !tip; i++) {
-        const ay = Math.abs(P[3 * i + 1]);
-        tip = P[3 * i] > xt && ay > b - 4 && ay < b + 2;
-      }
-      const xCut = tip ? Infinity : xt + O.wakeCut;
-      let e = start[l] + 2;
-      while (e < offs[l + 1] && P[3 * e] <= xCut) e++;
+      let e = offs[l + 1];
+      while (e > i + 2 && P[3 * (e - 1)] > xTo) e--;
       end[l] = e;
       let s = 0;
-      for (let i = e - 1; i > start[l]; i--) {     // fondu depuis la fin, en longueur parcourue
-        vis[i] = Math.min(s / O.fade, 1) ** 1.5;
-        s += Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]);
-        if (s > O.fade) break;
+      for (let j = start[l]; j < end[l] && s <= O.fade; j++) {          // fondu d'entrée
+        if (j > start[l]) s += len(j);
+        vis[j] = Math.min(s / O.fade, 1) ** 1.5;
+      }
+      s = 0;
+      for (let j = end[l] - 1; j > start[l] && s <= O.fade; j--) {      // fondu de sortie
+        vis[j] = Math.min(vis[j], Math.min(s / O.fade, 1) ** 1.5);
+        s += len(j);
       }
     }
   }
@@ -197,7 +257,7 @@ function buildLines(meta, buf, carRaw) {
   for (const l of keep) nseg += end[l] - start[l] - 1;
   const seg = new Float32Array(nseg * 6);
   const speedA = new Float32Array(nseg * 2), tauA = new Float32Array(nseg * 2), phase = new Float32Array(nseg);
-  const visA = new Float32Array(nseg * 2);
+  const visA = new Float32Array(nseg * 2), tipA = new Uint8Array(nseg);
   let k = 0;
   keep.forEach((l, n) => {
     let tau = 0;
@@ -206,9 +266,10 @@ function buildLines(meta, buf, carRaw) {
       const a = i, b = i + 1;
       const ds = Math.hypot(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]);
       const t1 = tau + ds / Math.max(0.5 * (S[a] + S[b]), 0.05);   // temps de transit × U∞ (m)
-      seg.set([P[3 * a], P[3 * a + 2], -P[3 * a + 1], P[3 * b], P[3 * b + 2], -P[3 * b + 1]], 6 * k);
+      const [xa, za] = levelXZ(P[3 * a], P[3 * a + 2]), [xb, zb] = levelXZ(P[3 * b], P[3 * b + 2]);
+      seg.set([xa, za, -P[3 * a + 1], xb, zb, -P[3 * b + 1]], 6 * k);
       speedA[2 * k] = S[a]; speedA[2 * k + 1] = S[b];
-      visA[2 * k] = vis[a]; visA[2 * k + 1] = vis[b];
+      visA[2 * k] = vis[a]; visA[2 * k + 1] = vis[b]; tipA[k] = isTip(l) ? 1 : 0;
       tauA[2 * k] = tau; tauA[2 * k + 1] = t1;
       phase[k] = ph;
       tau = t1; k++;
@@ -245,7 +306,7 @@ function buildLines(meta, buf, carRaw) {
   const [baseLines] = make(base, O.lineWidth, O.lineOpacity, false);
   const [comets, cg] = make(new Float32Array(nseg * 6), O.cometWidth, 1, true);
   comets.renderOrder = 2;
-  L = { nseg, tauA, phase, hue, colors: new Float32Array(nseg * 6), kept: keep.length, q };
+  L = { nseg, tauA, phase, hue, colors: new Float32Array(nseg * 6), kept: keep.length, q, seg, vis: visA, tip: tipA, joined, nl };
   return [baseLines, comets, cg];
 }
 
@@ -308,6 +369,10 @@ window.setup = async (opts) => {
   const meta = await (await fetch("data/" + F.meta)).json();
   const [carBuf, lineBuf] = await Promise.all([bin(F.body), bin(F.lines)]);
   const nBody = (meta.body || meta.car).vertices;
+  if (O.level && meta.case && meta.case.alpha_deg) {
+    const a = meta.case.alpha_deg * Math.PI / 180;   // rotation (x, z) de +alpha : le nez redescend
+    LEVEL = [meta.case.mrc[0], meta.case.mrc[2], Math.cos(a), Math.sin(a)];
+  }
   renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(O.scale);
   renderer.setSize(O.width, O.height);
@@ -334,6 +399,11 @@ window.setup = async (opts) => {
   const rim = new THREE.DirectionalLight(0x9fc4ff, O.rim);
   rim.position.set(6, 2.5, -5);
   scene.add(rim);
+  if (O.under) {                                          // avion : appoint doux par en dessous (dessous des ailes)
+    const under = new THREE.DirectionalLight(0xdfe8ff, O.under);
+    under.position.set(...O.underPos);
+    scene.add(under);
+  }
 
   camera = new THREE.PerspectiveCamera(O.fov, O.width / O.height, O.near ?? 0.1, O.far ?? 200);
   composer = new EffectComposer(renderer);
@@ -343,8 +413,11 @@ window.setup = async (opts) => {
   composer.addPass(new OutputPass());
   // distance fixe : la voiture occupe en moyenne `fill` de la largeur aux deux bouts de l'orbite
   DIST = Math.sqrt(fitDist(O.camAz - O.camSwing) * fitDist(O.camAz + O.camSwing));
+  // avion : lumière directe en plus du studio (une principale de face haute, une de contre froide)
+  key.position.set(...(O.keyPos || [-3, 6, 4]));
+  rim.position.set(...(O.rimPos || [6, 2.5, -5]));
   window.meta = meta;
-  return { lines: L.nseg, kept: L.kept, total: meta.lines.count, verts: nBody, q: L.q,
+  return { lines: L.nseg, kept: L.kept, total: L.nl, joined: L.joined, verts: nBody, q: L.q,
            dist: DIST, fill: [carWidth(O.camAz - O.camSwing, DIST), carWidth(O.camAz, DIST), carWidth(O.camAz + O.camSwing, DIST)] };
 };
 
@@ -374,20 +447,29 @@ function addGround() {
   scene.add(sh);
 }
 
-function place(azDeg, dist) {
-  const az = azDeg * Math.PI / 180, el = O.camEl * Math.PI / 180;
-  const t = new THREE.Vector3(...O.target);
+function place(azDeg, dist, elDeg = O.camEl) {
+  const az = azDeg * Math.PI / 180, el = elDeg * Math.PI / 180;
+  const t = new THREE.Vector3(...(TARGET || O.target));
   camera.position.set(t.x + dist * Math.cos(el) * Math.cos(az), t.y + dist * Math.sin(el),
                       t.z + dist * Math.cos(el) * Math.sin(az));
   camera.lookAt(t);
   camera.updateMatrixWorld();
 }
 
-// part de la largeur de l'image occupée par la carrosserie (coins de sa boîte englobante)
-function carWidth(azDeg, dist) {
-  place(azDeg, dist);
+// part de la largeur de l'image occupée par la carrosserie : coins de sa boîte englobante (voiture) ou,
+// avec fitVerts, un sommet sur 40 de la surface (avion : la boîte surestime l'aile en flèche)
+function carWidth(azDeg, dist, elDeg = O.camEl) {
+  place(azDeg, dist, elDeg);
   let lo = Infinity, hi = -Infinity;
   const v = new THREE.Vector3();
+  if (O.fitVerts) {
+    const a = BODY.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3 * 40) {
+      v.set(a[i], a[i + 1], a[i + 2]).project(camera);
+      lo = Math.min(lo, v.x); hi = Math.max(hi, v.x);
+    }
+    return (hi - lo) / 2;
+  }
   for (let i = 0; i < 8; i++) {
     v.set(i & 1 ? BOX.max.x : BOX.min.x, i & 2 ? BOX.max.y : BOX.min.y, i & 4 ? BOX.max.z : BOX.min.z).project(camera);
     lo = Math.min(lo, v.x); hi = Math.max(hi, v.x);
@@ -395,15 +477,78 @@ function carWidth(azDeg, dist) {
   return (hi - lo) / 2;
 }
 
-function fitDist(azDeg) {
+function fitDist(azDeg, elDeg = O.camEl, fill = O.fill) {
   let d = O.distGuess ?? 8;
-  for (let i = 0; i < 6; i++) d *= carWidth(azDeg, d) / O.fill;
+  for (let i = 0; i < 6; i++) d *= carWidth(azDeg, d, elDeg) / fill;
   return d;
 }
 
+// cadrage automatique (avion) : la distance et la cible sont ajustées pour que l'avion occupe `fill` de la
+// largeur, centré, sauf si les lignes du tourbillon (poids > 0,3) sortiraient du cadre : elles restent dans
+// 94 % de la largeur et 90 % de la hauteur, quitte à reculer la caméra.
+function framePoints() {
+  if (L.frame) return L.frame;
+  const body = [], vortex = [], a = BODY.attributes.position.array;
+  for (let i = 0; i < a.length; i += 3 * 40) body.push(new THREE.Vector3(a[i], a[i + 1], a[i + 2]));
+  for (let k = 0; k < L.nseg; k += 3) {
+    if (L.tip[k] && L.vis[2 * k] > 0.3) vortex.push(new THREE.Vector3(L.seg[6 * k], L.seg[6 * k + 1], L.seg[6 * k + 2]));
+  }
+  return (L.frame = { body, vortex });
+}
+
+function fitFrame(az, el, fill) {
+  const { body, vortex } = framePoints(), v = new THREE.Vector3();
+  const box = (pts) => {
+    const b = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of pts) { v.copy(p).project(camera); b[0] = Math.min(b[0], v.x); b[1] = Math.max(b[1], v.x); b[2] = Math.min(b[2], v.y); b[3] = Math.max(b[3], v.y); }
+    return b;
+  };
+  const tv = Math.tan(O.fov * Math.PI / 360), th = tv * O.width / O.height;
+  let d = O.distGuess ?? 8;
+  TARGET = [...O.target];
+  for (let it = 0; it < 12; it++) {
+    place(az, d, el);
+    const b = box(body), w = vortex.length ? box(vortex) : b;
+    const u = [Math.min(b[0], w[0]), Math.max(b[1], w[1]), Math.min(b[2], w[2]), Math.max(b[3], w[3])];
+    const s = Math.max((b[1] - b[0]) / 2 / fill, (u[1] - u[0]) / 2 / 0.94, (u[3] - u[2]) / 2 / 0.90);
+    const cx = (u[0] + u[1]) / 2, cy = (u[2] + u[3]) / 2;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const t = new THREE.Vector3(...TARGET).addScaledVector(right, cx * d * th).addScaledVector(up, cy * d * tv);
+    TARGET = [t.x, t.y, t.z];
+    d *= s;
+  }
+  return d;
+}
+
+// position de la caméra à l'instant u : orbite en aller-retour (cosinus, adoucie aux deux bouts) en azimut
+// et, si camElSwing, en élévation ; avec fitEach, la distance est recalculée pour que l'avion occupe
+// fill (+ fillSwing · cos) de la largeur
+function view(u) {
+  const c = Math.cos(2 * Math.PI * u), s2 = Math.sin(2 * Math.PI * u) ** 2;
+  const az = O.camAz + O.camSwing * c, el = O.camEl + (O.camElSwing || 0) * c + (O.camElMid || 0) * s2;
+  if (O.fitEach) return [az, fitFrame(az, el, O.fill + (O.fillSwing || 0) * c), el];
+  return [az, DIST, el];
+}
+
+// vérification : boîte (coordonnées normalisées, −1 à 1) des lignes affichées (poids > 0,3) et de l'avion
+window.bounds = (u) => {
+  place(...view(u));
+  const box = () => [Infinity, -Infinity, Infinity, -Infinity], v = new THREE.Vector3();
+  const add = (b, x, y, z) => { v.set(x, y, z).project(camera); b[0] = Math.min(b[0], v.x); b[1] = Math.max(b[1], v.x); b[2] = Math.min(b[2], v.y); b[3] = Math.max(b[3], v.y); };
+  const lines = box(), body = box(), vortex = box(), seg = L.seg;
+  for (let j = 0; j < 2 * L.nseg; j += 3) {
+    if (L.vis[j] <= 0.3) continue;
+    add(lines, seg[3 * j], seg[3 * j + 1], seg[3 * j + 2]);
+    if (L.tip[j >> 1]) add(vortex, seg[3 * j], seg[3 * j + 1], seg[3 * j + 2]);
+  }
+  const a = BODY.attributes.position.array;
+  for (let i = 0; i < a.length; i += 3 * 20) add(body, a[i], a[i + 1], a[i + 2]);
+  return { lines, body, vortex, view: view(u) };
+};
+
 window.renderFrame = (u) => {
-  // orbite lente en aller-retour (cosinus, adouci aux deux bouts) : la boucle raccorde exactement
-  place(O.camAz + O.camSwing * Math.cos(2 * Math.PI * u), DIST);
+  place(...view(u));
   updateComets(u);
   composer.render();
   return renderer.domElement.toDataURL("image/png");
