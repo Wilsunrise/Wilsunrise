@@ -1,8 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img src="assets/banner-light.svg" width="100%" alt="Wilson Sevou, étudiant ingénieur à l'ESTIA. Dessin technique d'un soleil levant sur l'horizon de Bidart, avec l'heure du lever du jour ; en mode sombre, ciel étoilé de fin de nuit et heure de l'aube nautique.">
-</picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg"><img src="assets/banner-light.svg" width="100%" alt="Wilson Sevou, étudiant ingénieur à l'ESTIA. Dessin technique d'un soleil levant sur l'horizon de Bidart, avec l'heure du lever du jour ; en mode sombre, ciel étoilé de fin de nuit et heure de l'aube nautique."></picture><picture><source media="(prefers-color-scheme: dark)" srcset="assets/scene-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/scene-light.svg"><img src="assets/scene-light.svg" width="100%" alt="Plan d'un bras robot en vue éclatée : socle, moteur d'épaule, bras, coude, avant-bras et pince glissent le long de leurs lignes d'axe et s'assemblent, puis la pince se ferme."></picture>
 
 # Wilson Sevou
 
