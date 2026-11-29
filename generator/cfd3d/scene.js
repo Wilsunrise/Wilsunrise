@@ -75,16 +75,23 @@ function buildCar(meta, buf) {
   for (let i = 0; i < nv; i++) { pos[3 * i] = v[3 * i]; pos[3 * i + 1] = v[3 * i + 2]; pos[3 * i + 2] = -v[3 * i + 1]; }
   let g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  // pression : Cp > 0 (arrêt de l'air, avant) vers le rouge-orangé, Cp < 0 (aspiration) vers un bleu discret
+  // pression : vraie carte en dégradé. Rouge-orangé seulement au point d'arrêt (Cp ≈ 1), orange, puis jaune,
+  // puis retour à la teinte de la carrosserie vers Cp ≈ cpFrom ; poids plafonné (cpTint) pour rester sous le vernis.
+  // Cp < 0 (aspiration) : bleu très discret.
   const col = new Float32Array(nv * 3), hot = new Float32Array(nv), c = new THREE.Color(), base = new THREE.Color(O.carColor);
-  const warm = new THREE.Color(O.cpHot), cool = new THREE.Color(O.cpCold);
+  const stops = O.cpStops.map(([p, h]) => [p, new THREE.Color(h)]), cool = new THREE.Color(O.cpCold), hue = new THREE.Color();
   for (let i = 0; i < nv; i++) {
     const p = cp[i];
-    if (p > 0) {
-      const t = Math.min(Math.max((p - O.cpFrom) / (1 - O.cpFrom), 0), 1) ** 0.7;
-      c.copy(base).lerp(warm, O.cpTint * t); hot[i] = t;
+    if (p > O.cpFrom) {
+      const t = Math.min((p - O.cpFrom) / O.cpFade, 1);   // fondu sur cpFade au-dessus de cpFrom
+      let k = 1;
+      while (k < stops.length - 1 && p > stops[k][0]) k++;
+      const [p0, c0] = stops[k - 1], [p1, c1] = stops[k];
+      hue.copy(c0).lerp(c1, Math.min(Math.max((p - p0) / (p1 - p0), 0), 1));
+      const w = t * t * (3 - 2 * t);                      // entrée douce depuis la teinte de la carrosserie
+      c.copy(base).lerp(hue, O.cpTint * w); hot[i] = w * (0.6 + 0.4 * Math.min(p, 1));   // légère lueur : la carte reste lisible sur le graphite
     } else {
-      c.copy(base).lerp(cool, O.cpTintCold * Math.min(-p / 1.5, 1)); hot[i] = 0;
+      c.copy(base).lerp(cool, O.cpTintCold * Math.min(Math.max(-p, 0) / 1.5, 1)); hot[i] = 0;
     }
     col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b;
   }
@@ -266,7 +273,7 @@ window.setup = async (opts) => {
   scene = new THREE.Scene();
   scene.background = backdrop();
   const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(studio(), 0.02).texture;
+  scene.environment = pm.fromScene(studio(), O.envBlur).texture;   // flou : reflets diffus, jamais brûlés
   scene.environmentIntensity = O.env;
 
   const [car, refl] = buildCar(meta, carBuf);

@@ -34,10 +34,11 @@ HOST = "http://cfd.local/"
 LOOK = {
     "bg": "#03050a", "glow": "#0f1626", "glowX": 1.0, "glowY": 0.55, "floor": "#2a3854", "floorRadius": 3.4,
     "ground": -0.3176, "shadow": 0.8, "reflection": 0.38,
-    "carColor": "#1c222c", "cpHot": "#ff4a14", "cpCold": "#2f6bff", "cpTint": 0.95, "cpFrom": 0.25, "cpTintCold": 0.25, "cpGlow": 0.5,
+    "carColor": "#1c222c", "cpStops": [[0.12, "#b8a04a"], [0.35, "#e2b734"], [0.65, "#e87a2a"], [0.95, "#e0461e"]], "cpCold": "#2f6bff",
+    "cpTint": 0.72, "cpFrom": 0.08, "cpFade": 0.2, "cpTintCold": 0.2, "cpGlow": 0.32,
     "metal": 0.6, "rough": 0.22, "crease": 40,
     "rimColor": "#bcd4ff", "rimGain": 0.5, "rimPow": 4.0,
-    "env": 1.0, "envCar": 0.8, "stripTop": 1.25, "stripSide": 1.4, "stripLow": 1.6, "key": 0.3, "rim": 1.2,
+    "env": 1.0, "envCar": 1.0, "envBlur": 0.045, "stripTop": 1.0, "stripSide": 1.0, "stripLow": 1.3, "key": 0.0, "rim": 0.0,
     "exposure": 0.95,
     "every": 1, "nearCar": 0.18, "sideCut": 0.45, "lineWidth": 0.7, "lineOpacity": 0.6, "lineBase": 0.25,
     "pKnots": [0.02, 0.15, 0.4, 0.65, 0.88, 0.99],
