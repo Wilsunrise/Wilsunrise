@@ -3,14 +3,15 @@
 # Lancé par .github/workflows/cfd3d.yml : docker run … bash /work/generator/cfd/run.sh <cas> <échéance epoch>
 # L'échéance (epoch, secondes) est l'heure à laquelle simpleFoam doit écrire et s'arrêter,
 # pour laisser le temps à l'export et à la publication avant le délai du workflow.
-set -uo pipefail
 CASE=$1
 DEADLINE=$2
 NP=4
 export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_rmaps_base_oversubscribe=1
+# le bashrc d'OpenFOAM n'accepte pas « set -u » : on le charge avant
 # shellcheck disable=SC1090
 source /usr/lib/openfoam/openfoam*/etc/bashrc || true
-set -e
+set -eo pipefail
+command -v snappyHexMesh > /dev/null || { echo "OpenFOAM introuvable après le bashrc"; exit 1; }
 cd "$CASE"
 step() { echo "::group::$1"; local t=$SECONDS; shift; "$@"; echo "::endgroup::"; echo "  ($((SECONDS - t)) s)"; }
 log() { local name=$1; shift; "$@" > "log.$name" 2>&1 || { tail -60 "log.$name"; return 1; }; tail -4 "log.$name"; }
