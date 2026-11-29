@@ -2,16 +2,15 @@
 
 Thème : **sunrise**. Direction retenue et figée : **Épure**.
 
-Le profil montre une seule scène à deux heures différentes :
+Depuis le 29.11.2026, le haut du profil est un fil continu de rendus d'écoulement sur fond nuit : la bannière (le nom pris dans un écoulement calculé), puis la voiture, puis l'avion. Ce fond est le même en mode clair et en mode sombre.
 
-- le **mode clair** est le lever du soleil ;
-- le **mode sombre** est la fin d'une nuit étoilée, le soleil encore sous l'horizon.
-
-Un même horizon traverse tout le README.
+Les palettes jour et nuit ci-dessous, le dessin technique (soleil coté, cartouche, étoiles) et les motifs de la section 4 restent la référence des cartes et des générateurs qui ne sont plus affichés.
 
 ## 1. Principe
 
-Le profil est un dessin technique au lever du jour :
+**Bannière (depuis le 29.11.2026).** Le nom, « Wilson Sevou », est un obstacle dans un vrai écoulement 2D, calculé : une centaine de lignes de courant le contournent de gauche à droite et se troublent dans son sillage, colorées par la vitesse avec l'échelle de la voiture. Fond, échelle et comètes sont ceux des rendus CFD : la bannière s'enchaîne sans couture avec la voiture. Détail en section 13.
+
+**Ancien principe (cartes, générateurs retirés).** Le profil était un dessin technique au lever du jour :
 
 - un trait fin et un fond papier ;
 - le soleil est dessiné comme une pièce cotée : des cercles concentriques comme des lignes de niveau, une grille de construction en pointillés, une cote sous l'horizon ;
@@ -51,28 +50,41 @@ Les rapports de contraste suivent la norme WCAG 2.x et ont été calculés. Ils 
 | star | `#F3E7C9` | 15.4 | 15.5 | étoiles |
 | line | `#2C3752` | 1.6 | 1.6 | grille, construction, bord |
 
-Ciel de nuit (bannière seulement), du haut vers l'horizon : `#0A0F1E` → `#121A33` (55 %) → `#3A2A3A` (à l'horizon). Sous l'horizon, le fond est `#0A0F1E` uni. Une lueur radiale `sun` à 22 % d'opacité, centrée sur le soleil, chauffe le bas du ciel.
+### Bannière et rendus CFD (version unique, clair comme sombre)
+
+| Rôle | Hex | Contraste | Usage |
+|---|---|---|---|
+| fond, haut | `#0F1626` | — | bleu nuit, halo des rendus CFD |
+| fond, bas | `#03050A` | — | noir des rendus CFD, bord commun avec la voiture |
+| nom | `#F2EEE6` | 15,6 à 17,6 | blanc cassé |
+| sous-titre | `#B4BDCC` | 9,5 à 10,8 | |
+| vitesse | `#1a3cff` → `#2484ff` → `#12d4f0` → `#2be07a` → `#d8f03a` → `#ffc21f` → `#ff6a1a` → `#ff1f2a` | — | lignes de courant, du plus lent au plus rapide (`scene.js`) |
+
+Contrastes mesurés sur les deux extrémités du fond.
+
+Ancien ciel de nuit (bannière retirée), du haut vers l'horizon : `#0A0F1E` → `#121A33` (55 %) → `#3A2A3A` (à l'horizon). Sous l'horizon, le fond est `#0A0F1E` uni. Une lueur radiale `sun` à 22 % d'opacité, centrée sur le soleil, chauffe le bas du ciel.
 
 ### Règles
 
 - Le texte utilise seulement `ink`, `muted` et `sun-text`, toujours avec un contraste d'au moins 4,5:1.
 - Les formes porteuses d'information ont un contraste d'au moins 3:1. `line` reste purement décoratif.
 - Une carte utilise au plus 3 couleurs de données : `sun`, puis `rose`, puis `sky`. Au-delà, on regroupe les valeurs en « autres », dessiné avec `muted`.
-- Chaque fichier existe en `-light` et `-dark`. Seules les valeurs changent : la géométrie et la mise en page restent identiques.
-- Chaque image a son propre fond (`paper` ou `night`) avec un bord `line` de 1 px et un rayon de 6.
+- Chaque carte existe en `-light` et `-dark`. Seules les valeurs changent : la géométrie et la mise en page restent identiques. Exception : la bannière et les rendus CFD, en version unique sur fond nuit.
+- Chaque carte a son propre fond (`paper` ou `night`) avec un bord `line` de 1 px et un rayon de 6. La bannière n'a ni bord ni coins arrondis : elle touche la voiture.
 
 ## 3. Typographie
 
 Deux familles libres sous licence SIL Open Font License 1.1 (fichiers et licence dans `generator/fonts/`) :
 
-- **IBM Plex Sans** (400, 600) : nom, titres, texte ;
+- **IBM Plex Sans** (400, 600, 700) : nom, titres, texte. Le 700 (Bold) sert au nom de la bannière ;
 - **IBM Plex Mono** (400) : cotes, cartouches, chiffres, axes.
 
 ### Intégration dans les SVG
 
 - Chaque graisse est déclarée avec `@font-face` (famille **et** `font-weight` explicites, sinon WebKit applique un faux gras) dans le `<style>` du SVG. La source est `url(data:font/woff2;base64,…)`.
 - Le sous-ensemble est fait par fontTools au moment de la génération. Il ne contient que les glyphes réellement écrits dans le fichier, plus les chiffres pour la police mono. Fonctionnalités gardées : `kern`, `liga`, `tnum`.
-- **Budget : moins de 60 Ko par fichier SVG.** La bannière pèse environ 16 Ko.
+- **Budget : moins de 60 Ko par fichier SVG**, sauf la bannière (moins de 150 Ko : une centaine de tracés et leurs dégradés).
+- **Bannière :** aucune police embarquée. Le texte est mis en forme par HarfBuzz (crénage compris) et écrit en tracés vectoriels : ce sont exactement les contours qui servent d'obstacle au calcul.
 - Pile de secours : `'Plex Sans', system-ui, sans-serif` et `'Plex Mono', ui-monospace, monospace`.
 
 ### Échelle
@@ -81,7 +93,8 @@ Les tailles sont en unités du `viewBox`, sur une largeur de 840. Sur mobile (en
 
 | Niveau | Police | Taille | Usage |
 |---|---|---|---|
-| display | Plex Sans 600 | 56 | nom dans la bannière |
+| display | Plex Sans 700 | 88 | nom dans la bannière (tracés) |
+| sous-titre | Plex Sans 400 | 22 | ligne sous le nom (tracés) |
 | h1 | Plex Sans 600 | 32 | titre de carte |
 | h2 | Plex Sans 400 | 22 | sous-titre, légende principale |
 | body | Plex Sans 400 | 18 | étiquettes de données |
@@ -92,6 +105,8 @@ Les tailles sont en unités du `viewBox`, sur une largeur de 840. Sur mobile (en
 - La lettre-espacement est de +1,5 sur les capitales mono (cartouches) et de −0,5 sur le niveau display.
 
 ## 4. Motifs récurrents
+
+Ces motifs ne concernent plus la bannière (section 13). Ils restent ceux des cartes.
 
 1. **Horizon.** Une ligne de 1,5 px qui traverse toute la largeur. Sur la bannière, elle est à y = 190 sur 260. Elle est `ink` le jour et `sun` la nuit, et sert de ligne de base aux graphiques.
 2. **Lignes de niveau.** Le soleil est entouré de cercles concentriques dont l'espacement grandit (rayons 46, 62, 80, 100) et dont l'opacité baisse (100, 55, 30, 15 %). La nuit, le centre est 40 unités sous l'horizon, avec les rayons 62, 80, 100 et 124. Les cercles sont tracés en arcs `<path>` pour un rendu identique dans tous les moteurs. Ce même motif sert pour les anneaux et les jauges.
@@ -113,7 +128,8 @@ Interdits :
 - **CSS `@keyframes` seulement**, dans le `<style>` du SVG, sans JavaScript ni SMIL.
 - **Propriétés animées :** seuls `opacity`, `transform: translate` et `stroke-dashoffset` (tracé des lignes, avec `pathLength="1"`).
 - **Le texte n'est jamais animé**, et il n'y a pas de clignotement.
-- **Bannière :** la mise en place est jouée une seule fois, et tout est en place à 4 s au plus :
+- **Bannière (depuis le 29.11.2026) :** des comètes avancent le long des lignes de courant (`stroke-dashoffset`, `pathLength="1"`), trois par ligne, boucle de 5 s qui raccorde exactement (décalage d'une période du motif). Aucune mise en place : l'image est complète dès la première image. Le texte ne bouge pas. Détail en section 13.
+- **Ancienne bannière :** la mise en place était jouée une seule fois, et tout était en place à 4 s au plus :
 
   | Instant | Ce qui se passe |
   |---|---|
@@ -126,19 +142,19 @@ Interdits :
   Ensuite, seuls deux mouvements continuent en boucle :
   - de jour, une lueur très lente autour du soleil (opacité de 0,5 à 1, 12 s) ;
   - de nuit, le scintillement des étoiles (opacité de 0,25 à 0,95, cycles de 6, 7 et 9 s, décalés).
-- **Cote de la bannière :** « ø 200 », le diamètre du cercle extérieur, de jour seulement. C'est une cote de dessin, pas une donnée de lieu.
+- **Cote de l'ancienne bannière :** « ø 200 », le diamètre du cercle extérieur, de jour seulement. C'est une cote de dessin, pas une donnée de lieu.
 - **Simulation 02 :** WebP animé (voir section 10), boucle de 7 s ; deux périodes du sillage quand il est périodique, sinon raccord par un fondu de 0,5 s.
-- **`prefers-reduced-motion` :** toutes les animations sont déclarées dans `@media (prefers-reduced-motion: no-preference)`. Sans animation, les styles par défaut donnent l'**état final** : la scène est complète et figée.
+- **`prefers-reduced-motion` :** toutes les animations sont déclarées dans `@media (prefers-reduced-motion: no-preference)`. Sans animation, les styles par défaut donnent l'**état final** : la scène est complète et figée (bannière : les comètes restent arrêtées à leur place).
 
 ## 6. Maquette du README
 
 Largeur cible : 840 px. Le profil est un fil d'animations, purement visuel : sous la bannière, la voiture en pleine largeur (pièce maîtresse), puis l'avion en pleine largeur. Images bord à bord, `align="top"`, une balise par ligne.
 
 ```
-┌────────────────────────────────────────────────────────────┐  01 bannière 840×260 (SVG)
-│ WILSUNRISE / 01                                  date      │
-│ Wilson Sevou                         ( ( (●) ) )           │
-│━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│
+┌────────────────────────────────────────────────────────────┐  bannière 840×260 (SVG, version unique)
+│≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈│  lignes de courant calculées autour du nom
+│≈≈ Wilson Sevou ≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈~∿~∿~∿≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈│  sillage troublé derrière les lettres
+│≈≈ simulation numérique — mécanique des fluides — thermique│  fond bleu nuit → noir, comme la voiture
 └────────────────────────────────────────────────────────────┘
 ┌────────────────────────────────────────────────────────────┐  voiture 1600×600 (WebP, live-assets/cfd)
 │        ≈≈≈≈≈≈≈≈≈≈≈≈╲▁▁▁▁▁▁╱≈≈≈≈≈≈≈≈≈≈                       │  lignes de courant OpenFOAM, version unique
@@ -161,8 +177,10 @@ Les cartes de statistiques de code (langages, périodes, rythme, ville) ne sont 
 Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite sur une seule ligne :
 
 ```html
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg"><img src="assets/banner-light.svg" width="100%" align="top" alt="…"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/card-now-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/card-now-light.svg"><img src="assets/card-now-light.svg" width="100%" align="top" alt="…"></picture>
 ```
+
+La bannière, en version unique, est une simple balise `<img src="assets/banner.svg" width="100%" align="top" alt="…">`, sur sa propre ligne.
 
 - **Une par ligne, sauf une rangée de tuiles :** si une balise `picture` écrite sur plusieurs lignes suit une autre image sur la même ligne, GitHub la vide et ne garde que l'image claire (constaté sur la PR #8). Les deux tuiles d'une rangée sont donc chacune écrites sur une seule ligne, collées l'une à l'autre ; vérifier dans le HTML rendu que chaque `srcset` sombre est présent.
 
@@ -171,9 +189,9 @@ Chaque image est insérée ainsi, **une balise `picture` par ligne**, écrite su
 
 ### Données
 
-- La bannière est datée du jour par `generator/banner.py`. Elle n'affiche aucun lieu.
-- La nuit, seuls la bannière et le README sont mis à jour. La voiture (section 11) et l'avion (section 12) sont calculés à la demande. La capsule et le gros plan (`generator/reentry.py`, section 10) et l'aile (`generator/flow.py`, section 9) ne sont plus affichés ni calculés ; leurs générateurs restent dans le dépôt.
-- **Stockage :** les WebP ne sont jamais commités sur `main`. Le workflow les publie sur la branche `live-assets`, réécrite à chaque calcul (un seul commit, sans historique). Le README les lit sur `raw.githubusercontent.com/…/live-assets/…?v=AAAA-MM-JJ` : la date change chaque jour, ce qui force le cache d'images de GitHub à recharger. Sur `main`, le bot ne commite que du texte : bannière SVG, `data/*.json`, README.
+- La bannière n'est pas datée et ne dépend pas du jour : `generator/banner.py` est lancé à la main, une fois, et son SVG est commité. Elle n'affiche aucun lieu.
+- La nuit, seul le README est mis à jour. La voiture (section 11) et l'avion (section 12) sont calculés à la demande. La capsule et le gros plan (`generator/reentry.py`, section 10) et l'aile (`generator/flow.py`, section 9) ne sont plus affichés ni calculés ; leurs générateurs restent dans le dépôt.
+- **Stockage :** les WebP ne sont jamais commités sur `main`. Le workflow les publie sur la branche `live-assets`, réécrite à chaque calcul (un seul commit, sans historique). Le README les lit sur `raw.githubusercontent.com/…/live-assets/…?v=AAAA-MM-JJ` : la date change chaque jour, ce qui force le cache d'images de GitHub à recharger. Sur `main`, le bot ne commite que du texte : `data/*.json`, README.
 - Les commits de mise à jour sont signés par `github-actions[bot]`, jamais au nom de Wilson. Ils ne gonflent donc pas son graphe de contributions.
 - Rien ne vient des dépôts privés : ni nom, ni description, ni contenu.
 
@@ -183,7 +201,7 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 
 | N° | Fichier | Taille | Animé | Générateur | État |
 |---|---|---|---|---|---|
-| 01 | `banner-*.svg` | 840×260 | oui (CSS) | `generator/banner.py` | fait |
+| — | `banner.svg` | 840×260 | oui (CSS) | `generator/banner.py` (à la main) | fait, version unique |
 | — | `cfd/cfd-car.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py` | voiture, sur live-assets |
 | — | `cfd/plane/plane.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py --piece avion` | avion, sur live-assets |
 | — | `reentry-*.webp` | 1600×600 | oui (WebP, 7 s) | `generator/reentry.py` | plus affichée |
@@ -286,3 +304,26 @@ Même style que la voiture (section 11) : comètes, échelle de vitesse, fond, h
 - **Caméra :** téléobjectif (champ vertical de 14°), qui évite que la perspective grossisse le nez et efface l'aile lointaine. Le départ est en trois-quarts avant (20° du nez), 14° par en dessous. L'orbite lente passe au-dessus (+23° de profil, on voit toute la voilure) jusqu'au trois-quarts arrière (35° de la queue, +12°), où les spirales se révèlent, puis revient. Azimut et élévation suivent un cosinus, ce qui adoucit les deux bouts. **Cadrage automatique** à chaque image : l'avion occupe 75 % de la largeur, centré, sauf si les lignes du tourbillon sortiraient du cadre ; elles restent alors dans 94 % de la largeur et 90 % de la hauteur, et la caméra recule. Mesuré : l'avion occupe 77 % de la largeur devant, 68 % de profil et 61 % derrière, et les deux tourbillons restent dans le cadre aux quatre instants de la planche.
 - **Lignes :** longues, de 12 m devant le nez (8 m devant le bout d'aile pour les familles `Tip` et `Core`, qui sinon forment un faisceau serré) jusqu'à 24 m derrière l'avion, en fondu sur 12 m aux deux bouts. Dans le sillage du bout d'aile, seules les lignes qui font au moins un demi-tour autour du cœur sont gardées (172 sur 196). Le cœur est estimé tranche par tranche.
 - **Fichier :** WebP 1600 × 600, boucle de 9 s raccord, 12 images/s (108 images), 4,8 Mo (qualité 42), sous `live-assets/cfd/plane/plane.webp`. La caméra bouge, donc chaque image change entièrement : à 15 images/s et 10 s, le fichier dépassait 5 Mo même à la qualité 30.
+
+## 13. Bannière : le nom dans un écoulement (`banner.py`)
+
+### Calcul (à la main, une fois)
+
+- **Obstacle :** « Wilson Sevou » (IBM Plex Sans Bold, 88, interlettrage +5 pour que l'air passe entre les lettres) et le sous-titre (Plex Sans 22). HarfBuzz met le texte en forme ; les contours des glyphes servent à la fois au dessin (tracés vectoriels) et au masque du solveur : lettres pleines (trous des o et e bouchés), marge de 2 unités autour du nom. Le sous-titre est épaissi et fermé en une seule bande : les lignes passent autour, jamais au travers.
+- **Solveur :** celui de l'aile (`flow.py`, classe `LBM`) : Boltzmann sur réseau D2Q9, BGK régularisée, numpy. Une maille par unité du `viewBox` ; domaine de 1 080 × 380 mailles, plus grand que l'image (110 devant, 130 derrière, 60 dessus et dessous). Entrée à vitesse imposée à gauche (0,08), sortie libre, haut et bas à l'équilibre amont. Reynolds 500 sur la hauteur des capitales (τ ≈ 0,53).
+- **Instant gardé :** après 26 000 pas (environ deux traversées du domaine, 9 min sur un portable), le sillage derrière les lettres oscille : on garde le champ de cet instant.
+- **Lignes de courant :** espacement régulier (Jobard et Lefer, 1997) : graines le long du bord d'entrée puis de part et d'autre de chaque ligne acceptée, intégration RK4 dans les deux sens, arrêt à moins de 2,6 unités d'une autre ligne, contre une lettre ou là où l'air est presque arrêté. Écart de 5,2 unités : environ 130 lignes, sillage et petits tourbillons compris. Tracés simplifiés (Douglas-Peucker, 0,3 unité) et écrits en coordonnées relatives.
+- Paramètres, temps de calcul et poids du fichier sont écrits dans `data/banner.json`, qui fournit aussi le texte alternatif.
+- **Pas chaque nuit :** l'image ne dépend pas de la date. Après un changement, relancer `python generator/banner.py` et commiter `assets/banner.svg` et `data/banner.json`.
+
+### Rendu
+
+- **SVG unique** 840 × 260, sans JavaScript, sans police embarquée ni ressource externe, environ 140 Ko.
+- **Fond :** dégradé vertical `#0F1626` → `#03050A`, les couleurs du fond des rendus CFD. Le bas est noir, comme le haut de la voiture.
+- **Couleur :** chaque ligne porte un dégradé horizontal qui suit la vitesse locale (les lignes vont de gauche à droite), avec l'échelle de la voiture (`scene.js`) étalée sur les mêmes percentiles (2, 15, 40, 65, 88 et 99 %) des vitesses affichées.
+- **Traits :** ligne de base de 0,7 px à 45 % ; comète de 70 unités en trois couches (traîne à 35 %, milieu à 65 %, tête de 9 unités, 2,4 px, pleine).
+- **Comètes :** une tous les 340 unités le long de chaque ligne, phase tirée au hasard (graine fixe). Chaque ligne a sa durée de boucle : la comète avance à 75 unités/s fois la vitesse moyenne de sa ligne (en U∞). Une boucle décale le motif d'exactement une période : raccord parfait.
+- **Raccord avec la voiture :** sur les 60 dernières unités, les lignes s'atténuent jusqu'à 22 % (masque en dégradé). Pas de bord ni de coins arrondis.
+- **Texte :** nom `#F2EEE6`, sous-titre `#B4BDCC`, posés sur un liseré de 5 et 4 unités de la couleur du fond (`paint-order`), pour se détacher des lignes.
+- **Piège :** les `<use>` clonent le tracé, mais une règle CSS sur le `<path>` de `<defs>` n'atteint pas le clone. `fill:none` et les `stroke-*` sont donc posés sur les `<use>` (propriétés héritées), sinon chaque ligne est remplie en noir.
+- **Vérification :** captures Chromium et WebKit dans un `<img>` de 840 px (deux instants, l'animation doit bouger) et SVG ouvert directement avec `prefers-reduced-motion: reduce` (comètes figées) ; puis la page de la branche sur GitHub, en clair, en sombre et à 390 px de large.

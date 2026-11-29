@@ -1,10 +1,11 @@
 name: Profil quotidien
 
-# Chaque nuit : bannière datée et README, rien d'autre. La capsule (generator/reentry.py) et
-# l'aile (generator/flow.py) ne sont plus affichées ni calculées ; leurs générateurs restent
-# dans le dépôt.
-# - Sur main, au plus un petit commit du bot par jour (run planifié) : bannière SVG,
-#   data/*.json, README (paramètre ?v=date des images, textes alternatifs, valeurs du jour).
+# Chaque nuit : README seulement, rien d'autre. La bannière (generator/banner.py, écoulement
+# autour du nom) ne dépend pas de la date : elle est calculée une fois, à la main, et commitée.
+# La capsule (generator/reentry.py) et l'aile (generator/flow.py) ne sont plus affichées ni
+# calculées ; leurs générateurs restent dans le dépôt.
+# - Sur main, au plus un petit commit du bot par jour (run planifié) : data/*.json, README
+#   (paramètre ?v=date des images, textes alternatifs, valeurs du jour).
 # Les commits sont signés github-actions[bot] : ils ne comptent pas dans le graphe de Wilson.
 #
 # La voiture et l'avion (calculs OpenFOAM, rendu three.js) ne tournent jamais la nuit :
@@ -23,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       tache:
-        description: "profil : bannière et README ; voiture / avion : calcul OpenFOAM puis rendu ; -essai : pipeline éprouvé sans publier ; -rendu : rendu seul"
+        description: "profil : README ; voiture / avion : calcul OpenFOAM puis rendu ; -essai : pipeline éprouvé sans publier ; -rendu : rendu seul"
         type: choice
         options: [profil, voiture, voiture-essai, voiture-rendu, avion, avion-essai, avion-rendu]
         default: profil
@@ -41,7 +42,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Bannière et README
+    name: README
     if: ${{ github.event_name == 'schedule' || inputs.tache == 'profil' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -53,9 +54,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r generator/requirements.txt
-
-      - name: Bannière
-        run: python generator/banner.py
 
       - name: README (textes alternatifs, date des images, valeurs du jour)
         run: python generator/readme_alt.py
