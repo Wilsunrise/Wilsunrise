@@ -5,18 +5,17 @@ Calcul (lancé à la main sur GitHub Actions, jamais sur un portable ; le résul
   puis leurs contours, exactement ceux qui sont dessinés, deviennent le masque solide du
   solveur Boltzmann sur réseau de generator/banner_lbm.py (D2Q9, BGK régularisée, numba parallèle) ;
 - grille fine : 3 mailles par unité du viewBox, un jambage des lettres fait une quarantaine de mailles ;
-- l'air entre à gauche à vitesse uniforme ; après la mise en régime, le champ d'un instant est
-  gardé : derrière les lettres, le sillage s'est mis à osciller ;
-- lignes de courant à espacement variable (Jobard et Lefer, 1997, avec une densité locale) : une
-  couronne de graines à ~2 unités des lettres fait épouser leur contour, l'espacement s'élargit avec la
-  distance, il se resserre dans le sillage et reste lâche autour du sous-titre. L'espacement global est
-  ajusté pour que le SVG reste sous 150 Ko.
+- l'air entre à gauche à vitesse uniforme ; après la mise en régime, la vitesse est moyennée dans le temps
+  (le sillage oscillant devient son écoulement moyen ; les tourbillons qui restent en place restent) ;
+- première ligne de chaque lettre : le contour exact du glyphe décalé de 0,9 unité, coupé aux points d'arrêt et de
+  décollement ; puis lignes de courant à espacement variable (Jobard et Lefer, 1997, avec une densité locale),
+  semées autour de cette couche de paroi : elles s'éloignent des lettres et se libèrent avec la distance.
 
 Rendu : SVG animé, sans JavaScript ni ressource externe. Chaque ligne est un tracé fin, coloré
 par la vitesse locale avec l'échelle de la voiture (bleu lent → rouge rapide ; mêmes nœuds de vitesse
 que la première bannière). Les dégradés sont mutualisés entre lignes de couleurs voisines. Des comètes
-avancent le long des tracés (stroke-dashoffset, boucle raccord) ; avec prefers-reduced-motion, elles
-restent figées. Lettres en tracés vectoriels (IBM Plex Sans, OFL) : aucune police embarquée.
+avancent le long des tracés (stroke-dashoffset, boucle raccord), sur 55 lignes au plus, les plus visibles :
+le reste est fixe, pour que le navigateur ait peu à redessiner ; avec prefers-reduced-motion, elles restent figées. Lettres en tracés vectoriels (IBM Plex Sans, OFL) : aucune police embarquée.
 
 Sorties : assets/banner.svg, data/banner.json.
 Usage : python generator/banner.py [--cell 3] [--field champ.npz] [--out assets/banner.svg]
