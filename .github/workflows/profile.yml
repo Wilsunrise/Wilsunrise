@@ -13,8 +13,9 @@ name: Profil quotidien
 # Leurs WebP vivent sous cfd/ sur la branche live-assets, réécrite à chaque publication (un seul
 # commit, sans historique) : ils n'alourdissent jamais main. Chaque publication garde les
 # fichiers de l'autre pièce.
-# Lancées depuis une autre branche que main, les tâches avion ne publient rien : le rendu
-# reste un artefact du run (aperçu de PR).
+# Lancés depuis une autre branche que main, les rendus n'ajoutent sur live-assets que leur WebP
+# (cfd-car-3d.webp, plane-3d.webp : noms propres à cette version) pour l'aperçu de la PR ; rien de ce
+# qu'affiche main n'est remplacé, et aucun commit de données n'est fait. Le WebP est aussi un artefact du run.
 # La bannière (generator/banner.py) se calcule ici aussi, à la main : tâche « banniere » (solveur
 # Boltzmann sur réseau compilé, 4 cœurs, 120 min au plus) ; « banniere-essai » mesure seulement la
 # vitesse du solveur. Rien n'est publié : SVG, JSON et champ sont des artefacts du run, à commiter à la main.
@@ -48,7 +49,9 @@ env:
   OPENFOAM_IMAGE: opencfd/openfoam-default:2412
 
 concurrency:
-  group: profile
+  # la bannière ne touche ni live-assets ni main : elle tourne à part ; tout le reste (README, rendus
+  # qui réécrivent live-assets) passe un par un
+  group: ${{ startsWith(inputs.tache || '', 'banniere') && 'profile-banniere' || 'profile-live' }}
   cancel-in-progress: false
 
 jobs:
@@ -228,14 +231,26 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN }}
           PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
         run: python tests/test_privacy.py
+      - name: Rendu en artefact (aperçu)
+        uses: actions/upload-artifact@v4
+        with:
+          name: car-webp
+          path: live/cfd/cfd-car-3d.webp
+          retention-days: 30
       - name: Publication sur live-assets (cfd/), autres fichiers gardés
         env:
           TOKEN: ${{ github.token }}
         run: |
           rm -f live/cfd/frames-*.png
           git clone -q --depth 1 -b live-assets "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" la
-          # fichiers de la voiture remplacés ; l'avion (cfd/plane/) et le reste sont gardés
-          rm -rf la/.git && mkdir -p la/cfd && cp live/cfd/* la/cfd/
+          rm -rf la/.git && mkdir -p la/cfd
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            # fichiers de la voiture remplacés ; l'avion (cfd/plane/) et le reste sont gardés
+            cp live/cfd/* la/cfd/
+          else
+            # hors de main : seul le WebP (nom propre à cette version) est ajouté, rien de ce qu'affiche main ne change
+            cp live/cfd/cfd-car-3d.webp la/cfd/
+          fi
           ls -lR la
           cd la
           git init -q -b live-assets
@@ -245,6 +260,7 @@ jobs:
           git commit -q -m "images du $(TZ=Europe/Paris date +%F), voiture comprise"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live-assets
       - name: Commit (bot) des données de la voiture
+        if: ${{ github.ref == 'refs/heads/main' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -306,7 +322,7 @@ jobs:
   plane-render:
     name: Avion, rendu three.js et publication
     needs: plane-cfd
-    # l'essai ne publie rien ; hors de main, rien n'est publié non plus (le WebP reste un artefact)
+    # l'essai ne publie rien ; hors de main, seul le WebP est ajouté sur live-assets (aperçu de PR)
     if: ${{ always() && (inputs.tache == 'avion-rendu' || (inputs.tache == 'avion' && needs.plane-cfd.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -354,16 +370,21 @@ jobs:
         with:
           name: plane-webp
           path: |
-            live/cfd/plane/plane.webp
+            live/cfd/plane/plane-3d.webp
             data/plane.json
           retention-days: 30
       - name: Publication sur live-assets (cfd/plane/), autres fichiers gardés
-        if: ${{ github.ref == 'refs/heads/main' }}
         env:
           TOKEN: ${{ github.token }}
         run: |
           git clone -q --depth 1 -b live-assets "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" la
-          rm -rf la/.git la/cfd/plane && mkdir -p la/cfd/plane && cp live/cfd/plane/* la/cfd/plane/
+          rm -rf la/.git && mkdir -p la/cfd/plane
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            cp live/cfd/plane/* la/cfd/plane/
+          else
+            # hors de main : seul le WebP (nom propre à cette version) est ajouté, rien de ce qu'affiche main ne change
+            cp live/cfd/plane/plane-3d.webp la/cfd/plane/
+          fi
           ls -lR la
           cd la
           git init -q -b live-assets

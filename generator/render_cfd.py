@@ -23,7 +23,7 @@ import mimetypes
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,13 +71,51 @@ LOOK_PLANE = LOOK | {
     "target": [36.0, 5.0, 0.0],
     "near": 1.0, "far": 4000, "distGuess": 250,
 }
-# Par pièce : réglages, nom du WebP, méta du calcul, durée de la boucle (s), images par seconde.
+# Par pièce : réglages, nom du WebP (suffixe -3d : badge « 3D interactif » incrusté), méta du calcul, durée de la boucle (s), images par seconde.
 # Avion : orbite de 120° en azimut, 9 s pour qu'elle reste lente ; 12 images/s pour rester sous 5 Mo
 # (la caméra bouge : chaque image change entièrement).
 PIECES = {
-    "voiture": (LOOK, "cfd-car.webp", "cfd.json", 6, 15),
-    "avion": (LOOK_PLANE, "plane.webp", "plane.json", 9, 12),
+    "voiture": (LOOK, "cfd-car-3d.webp", "cfd.json", 6, 15),
+    "avion": (LOOK_PLANE, "plane-3d.webp", "plane.json", 9, 12),
 }
+
+
+# Badge « ↻ 3D interactif » incrusté dans le coin bas droit de chaque image, comme le bouton lecture
+# d'une vidéo : l'image entière est un lien vers la page interactive. Pastille nuit translucide, liseré
+# discret, flèche circulaire vectorielle en orange (sun de la palette nuit), texte IBM Plex Sans SemiBold.
+# Mesures en pixels de l'image (1600 de large, affichée sur ~838 : × 0,52).
+BADGE = {"text": "3D interactif", "size": 25, "h": 50, "pad": 20, "gap": 11, "icon": 22, "margin": 26,
+         "fill": (3, 5, 10, 178), "edge": (143, 154, 173, 120), "ink": (232, 236, 242, 255), "sun": (245, 154, 74, 255)}
+
+
+BADGE_ALT = " Un badge « ↻ 3D interactif », dans le coin bas droit, invite à ouvrir la page où l'on fait tourner le modèle."
+
+
+def badge_layer(width: int, height: int, ss: int = 4) -> Image.Image:
+    """Calque RGBA de la taille de l'image, avec le badge dans le coin bas droit (dessiné × ss puis réduit)."""
+    b = BADGE
+    font = ImageFont.truetype(str(ROOT / "generator" / "fonts" / "IBMPlexSans-SemiBold.ttf"), b["size"] * ss)
+    tw = font.getlength(b["text"])
+    h, pad, gap, ic = b["h"] * ss, b["pad"] * ss, b["gap"] * ss, b["icon"] * ss
+    w = int(pad + ic + gap + tw + pad)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=b["fill"], outline=b["edge"], width=ss)
+    # flèche circulaire (↻) : arc de 300°, pointe au bout, sens horaire
+    cx, cy, r, lw = pad + ic / 2, h / 2, ic / 2 - ss, int(2.6 * ss)
+    d.arc((cx - r, cy - r, cx + r, cy + r), start=-60, end=230, fill=b["sun"], width=lw)
+    import math
+    a = math.radians(-60)
+    tip = (cx + r * math.cos(a), cy + r * math.sin(a))
+    k = 7 * ss
+    d.polygon([(tip[0] + k * 0.95, tip[1] + k * 0.05), (tip[0] - k * 0.35, tip[1] - k * 0.85),
+               (tip[0] - k * 0.25, tip[1] + k * 0.75)], fill=b["sun"])
+    asc, desc = font.getmetrics()
+    d.text((pad + ic + gap, (h - (asc - desc * 0.15)) / 2 - desc * 0.42), b["text"], font=font, fill=b["ink"])
+    im = im.resize((w // ss, h // ss), Image.LANCZOS)
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    layer.paste(im, (width - im.width - b["margin"], height - im.height - b["margin"]))
+    return layer
 
 
 def serve(data: Path):
@@ -133,6 +171,7 @@ def render(data: Path, look: dict, times: list[float], width: int, height: int, 
         print(f"  tourbillon : {len(tip)} lignes dans le sillage du bout d'aile, {len(tip) - len(opts['hideLines'])} "
               f"gardées (≥ {look['minTurns']} tour) ; tours : max {max(turns):.1f}")
     out = []
+    overlay = badge_layer(width, height) if look.get("badge", True) else None
     t0 = time.perf_counter()
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist",
@@ -157,7 +196,10 @@ def render(data: Path, look: dict, times: list[float], width: int, height: int, 
         for k, u in enumerate(times):
             url = page.evaluate("u => window.renderFrame(u)", u)
             im = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
-            out.append(im.resize((width, height), Image.LANCZOS))     # une image à la fois en mémoire de rendu
+            im = im.resize((width, height), Image.LANCZOS)              # une image à la fois en mémoire de rendu
+            if overlay is not None:
+                im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
+            out.append(im)
             if k % 24 == 0:
                 print(f"  image {k + 1}/{len(times)}  {time.perf_counter() - t0:.0f} s", flush=True)
         browser.close()
@@ -238,7 +280,7 @@ def write_summary(meta: dict, path: Path) -> None:
     s["alt"] = (f"Calcul OpenFOAM de l'écoulement autour d'une voiture DrivAer à 100 km/h : lignes de courant "
                 f"colorées par la vitesse, du bleu (air ralenti, sillage) au rouge (air accéléré), parcourues de traînées "
                 f"lumineuses qui filent à la vitesse locale de l'air ; carrosserie graphite, rouge-orangé à l'avant où "
-                f"l'air la frappe, vue en orbite lente ; Cx calculé {fr(cx, 3)}.")
+                f"l'air la frappe, vue en orbite lente ; Cx calculé {fr(cx, 3)}." + BADGE_ALT)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{path} : Cx {fr(cx, 3)}")
@@ -268,7 +310,7 @@ def write_summary_plane(meta: dict, path: Path) -> None:
                 f"caméra tourne lentement vers l'arrière ; les lignes de courant glissent sur l'aile et le fuselage, "
                 f"s'enroulent en spirale derrière chaque bout d'aile (tourbillons marginaux) et filent loin derrière, "
                 f"colorées du bleu (air lent) au rouge (air rapide) et parcourues de traînées lumineuses à la vitesse "
-                f"locale de l'air ; Cz calculé {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}.")
+                f"locale de l'air ; Cz calculé {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}." + BADGE_ALT)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{path} : Cz {fr(c['cl'], 2)}, Cx {fr(c['cd'], 3)}")
