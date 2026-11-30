@@ -17,7 +17,7 @@
 <g fill="none" stroke="#5B6170" stroke-width="1"><path class="draw late" d="M560 196V220" pathLength="1"/><path class="draw late" d="M760 196V220" pathLength="1"/><path class="draw late" d="M560 212H760" pathLength="1"/><path class="cote" d="M567 208l-7 4 7 4M753 208l7 4-7 4"/></g>
 <text class="cote" x="660" y="240" text-anchor="middle" style="font-family:'Plex Mono',ui-monospace,monospace;font-size:16px" fill="#5B6170">ø 200</text>
 <text x="42" y="44" style="font-family:'Plex Mono',ui-monospace,monospace;font-size:13px;letter-spacing:1.5px" fill="#B23E0E">WILSUNRISE / 01</text>
-<text x="798" y="44" text-anchor="end" style="font-family:'Plex Mono',ui-monospace,monospace;font-size:13px" fill="#5B6170">29.11.2026</text>
+<text x="798" y="44" text-anchor="end" style="font-family:'Plex Mono',ui-monospace,monospace;font-size:13px" fill="#5B6170">30.11.2026</text>
 <text x="40" y="108" style="font-family:'Plex Sans SB',system-ui,sans-serif;font-weight:600;font-size:56px;letter-spacing:-.5px" fill="#1C1F26">Wilson Sevou</text>
 <text x="42" y="146" style="font-family:'Plex Sans',system-ui,sans-serif;font-size:22px" fill="#5B6170">Étudiant ingénieur · ESTIA</text>
 <text x="42" y="240" style="font-family:'Plex Mono',ui-monospace,monospace;font-size:16px" fill="#5B6170">simulation numérique — mécanique des fluides — thermique</text>
