@@ -202,8 +202,8 @@ Toutes sont dans `assets/` et existent en `-light` et `-dark`.
 | N° | Fichier | Taille | Animé | Générateur | État |
 |---|---|---|---|---|---|
 | — | `banner.svg` | 840×260 | oui (CSS) | `generator/banner.py` (à la main) | fait, version unique |
-| — | `cfd/cfd-car.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py` | voiture, sur live-assets |
-| — | `cfd/plane/plane.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py --piece avion` | avion, sur live-assets |
+| — | `cfd/cfd-car-3d.webp` | 1600×600 | oui (WebP, 6 s) | `generator/render_cfd.py` | voiture, badge « 3D interactif », sur live-assets |
+| — | `cfd/plane/plane-3d.webp` | 1600×600 | oui (WebP, 9 s) | `generator/render_cfd.py --piece avion` | avion, badge « 3D interactif », sur live-assets |
 | — | `reentry-*.webp` | 1600×600 | oui (WebP, 7 s) | `generator/reentry.py` | plus affichée |
 | — | `flow-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/flow.py` | plus affichée |
 | — | `shock-*.webp` | 800×600 | oui (WebP, 7 s) | `generator/reentry.py` | plus affichée |
@@ -303,7 +303,7 @@ Même style que la voiture (section 11) : comètes, échelle de vitesse, fond, h
 - **Matériau :** métal satiné gris clair (`#B0B8C2`, métal 0,3, rugosité 0,45, vernis presque nul), pour qu'il se détache du fond. Lumière principale de face haute, du côté de la caméra ; contre-jour froid ; appoint doux par en dessous, qui éclaire le dessous des ailes.
 - **Caméra :** téléobjectif (champ vertical de 14°), qui évite que la perspective grossisse le nez et efface l'aile lointaine. Le départ est en trois-quarts avant (20° du nez), 14° par en dessous. L'orbite lente passe au-dessus (+23° de profil, on voit toute la voilure) jusqu'au trois-quarts arrière (35° de la queue, +12°), où les spirales se révèlent, puis revient. Azimut et élévation suivent un cosinus, ce qui adoucit les deux bouts. **Cadrage automatique** à chaque image : l'avion occupe 75 % de la largeur, centré, sauf si les lignes du tourbillon sortiraient du cadre ; elles restent alors dans 94 % de la largeur et 90 % de la hauteur, et la caméra recule. Mesuré : l'avion occupe 77 % de la largeur devant, 68 % de profil et 61 % derrière, et les deux tourbillons restent dans le cadre aux quatre instants de la planche.
 - **Lignes :** longues, de 12 m devant le nez (8 m devant le bout d'aile pour les familles `Tip` et `Core`, qui sinon forment un faisceau serré) jusqu'à 24 m derrière l'avion, en fondu sur 12 m aux deux bouts. Dans le sillage du bout d'aile, seules les lignes qui font au moins un demi-tour autour du cœur sont gardées (172 sur 196). Le cœur est estimé tranche par tranche.
-- **Fichier :** WebP 1600 × 600, boucle de 9 s raccord, 12 images/s (108 images), 4,8 Mo (qualité 42), sous `live-assets/cfd/plane/plane.webp`. La caméra bouge, donc chaque image change entièrement : à 15 images/s et 10 s, le fichier dépassait 5 Mo même à la qualité 30.
+- **Fichier :** WebP 1600 × 600, boucle de 9 s raccord, 12 images/s (108 images), 4,8 Mo (qualité 42), sous `live-assets/cfd/plane/plane-3d.webp` (badge « 3D interactif » compris, section 14). La caméra bouge, donc chaque image change entièrement : à 15 images/s et 10 s, le fichier dépassait 5 Mo même à la qualité 30.
 
 ## 13. Bannière : le nom dans un écoulement (`banner.py`, `banner_lbm.py`)
 
