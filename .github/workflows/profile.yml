@@ -64,14 +64,16 @@ jobs:
           PROFILE_EXCLUDE: ${{ secrets.PROFILE_EXCLUDE }}
         run: python tests/test_privacy.py
 
-      - name: Commit (bot) si quelque chose a changé
+      - name: Commit de nuit (au nom de Wilson) si quelque chose a changé
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Run planifié : un commit du bot par jour au plus. Un lancement manuel n'est pas bloqué.
+          # Commit réel, daté de l'instant réel, signé avec l'adresse noreply GitHub de Wilson :
+          # il compte dans son graphe de contributions. Jamais de date forcée, jamais de commit vide.
+          git config user.name "Wilsunrise"
+          git config user.email "152748586+Wilsunrise@users.noreply.github.com"
+          # Run planifié : un commit de nuit par jour au plus. Un lancement manuel n'est pas bloqué.
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && \
-             [ -n "$(TZ=Europe/Paris git log -1 --format=%H --author='github-actions\[bot\]' --since=midnight)" ]; then
-            echo "déjà un commit du bot aujourd'hui"; exit 0
+             [ -n "$(TZ=Europe/Paris git log -1 --format=%H --author='152748586+Wilsunrise@users.noreply.github.com' --grep='^chore(profil): données du jour' --since=midnight)" ]; then
+            echo "déjà un commit de nuit aujourd'hui"; exit 0
           fi
           git add assets/ data/ README.md
           git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
