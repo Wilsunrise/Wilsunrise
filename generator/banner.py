@@ -145,6 +145,7 @@ AVG_FROM = 1.4                   # moyenne temporelle à partir de 1,4 traversé
 MARGIN = 0.35                    # obstacle du calcul : les lettres exactes, plus une maille (unités)
 SUB_GROW, SUB_CLOSE = 1.6, 4.0   # sous-titre : épaissi puis fermé en une seule bande (unités)
 LIMIT = 150_000                  # poids maximal du SVG (octets)
+DENS = 1.8                       # facteur d'espacement : lignes lâches, fond calme (relevé seulement si le SVG dépasse LIMIT)
 
 # Espacement des lignes de courant (unités) : serré contre les lettres, plus lâche avec la distance,
 # resserré dans le sillage du nom, lâche autour du sous-titre (lisibilité).
@@ -633,16 +634,18 @@ def mix_bg(t: float) -> str:
     return "#%02x%02x%02x" % tuple(int(round(v)) for v in a + (b - a) * t)
 
 
-def pick_comets(lines_raw, profs, wall_n: int, n_max: int) -> list[int]:
+def pick_comets(lines_raw, profs, wall_n: int, n_max: int, near_text) -> list[int]:
     """Lignes qui portent une comète : les plus visibles, réparties dans l'image.
 
     Visibilité : longueur dans l'image × (0,4 + niveau de vitesse moyen : les lignes chaudes ressortent
     plus que les bleues). Puis, de la plus visible à la moins visible, une ligne est prise si la majorité
-    de son tracé passe à plus de 7 unités des lignes déjà prises (pas deux comètes côte à côte).
-    Les lignes de paroi (les `wall_n` premières) restent fixes : elles dessinent le contour des lettres."""
+    de son tracé passe à plus de 5 unités des lignes déjà prises (pas deux comètes côte à côte).
+    Les lignes de paroi (les `wall_n` premières) restent fixes : elles dessinent le contour des lettres, et
+    une ligne qui frôle le texte (plus de 5 % de son tracé à moins de 6 unités du nom ou du sous-titre) n'en
+    porte pas non plus : une comète ne passe jamais sur une lettre."""
     score = []
     for i, ((p, _), (lv, (a, b))) in enumerate(zip(lines_raw, profs)):
-        if i < wall_n:
+        if i < wall_n or near_text(p) > 0.05:
             continue
         length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
         score.append((length * (0.4 + float(lv[a:b + 1].mean())), i))
@@ -650,7 +653,7 @@ def pick_comets(lines_raw, profs, wall_n: int, n_max: int) -> list[int]:
     taken, cells = [], set()
     for _, i in score:
         p = lines_raw[i][0][::12]
-        keys = {(int(x // 7), int(y // 7)) for x, y in p}
+        keys = {(int(x // 5), int(y // 5)) for x, y in p}
         near = sum(any((kx + dx, ky + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)) for kx, ky in keys)
         if near > 0.5 * len(keys):
             continue
@@ -661,11 +664,11 @@ def pick_comets(lines_raw, profs, wall_n: int, n_max: int) -> list[int]:
     return sorted(taken)
 
 
-def compose(lines_raw, wall_n, name_d, sub_d, tol: float, eps: float, alt_fmt: str, n_comets: int):
+def compose(lines_raw, wall_n, name_d, sub_d, tol: float, eps: float, alt_fmt: str, n_comets: int, near_text):
     """Lignes brutes → SVG : simplification, couleurs, dégradés mutualisés, comètes. Retourne (svg, nb de dégradés, nb de comètes)."""
     rng = np.random.default_rng(1952)
     profs = [profile(p, sp, Q_KNOTS) for p, sp in lines_raw]
-    comets = set(pick_comets(lines_raw, profs, wall_n, n_comets))
+    comets = set(pick_comets(lines_raw, profs, wall_n, n_comets, near_text))
     leaders, assign = pool(profs, tol)
     grads = [stops_for(lv) for lv in leaders]
     lines = []
@@ -691,7 +694,7 @@ def main() -> None:
     ap.add_argument("--instant", action="store_true", help="lignes du champ du dernier pas, pas du champ moyen")
     ap.add_argument("--wall-gap", type=float, default=WALL_GAP, help="écart de la première ligne au contour des lettres (unités)")
     ap.add_argument("--comets", type=int, default=N_COMETS, help="nombre maximal de lignes animées")
-    ap.add_argument("--dens", type=float, default=1.0, help="facteur d'espacement des lignes (départ de l'ajustement)")
+    ap.add_argument("--dens", type=float, default=DENS, help="facteur d'espacement des lignes (relevé si le SVG dépasse --limit)")
     ap.add_argument("--tol", type=float, default=0.07, help="écart de niveau toléré entre lignes partageant un dégradé")
     ap.add_argument("--eps", type=float, default=0.16, help="simplification des tracés (unités)")
     ap.add_argument("--limit", type=int, default=LIMIT, help="poids maximal du SVG (octets)")
@@ -739,6 +742,14 @@ def main() -> None:
     field = Field(mean["ux"] if use_mean else ux, mean["uy"] if use_mean else uy, keep)
     wk = disturbance(field)
     wall = wall_lines(name_polys, field, args.wall_gap)
+    d_text = np.minimum(d_name, d_sub)
+
+    def near_text(p: np.ndarray) -> float:
+        """Part du tracé à moins de 6 unités du nom ou du sous-titre."""
+        cx, cy = to_cells(p[:, 0], p[:, 1])
+        j = np.clip(cx.astype(int), 0, d_text.shape[1] - 1)
+        i = np.clip(cy.astype(int), 0, d_text.shape[0] - 1)
+        return float((d_text[i, j] < 6).mean())
     print(f"paroi : {len(wall)} tronçons sur le contour des lettres, {sum(len(p) for p, _ in wall) * 0.35:.0f} unités", flush=True)
     alt_fmt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé "
                f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "
@@ -750,7 +761,7 @@ def main() -> None:
     for it in range(args.fit):
         t1 = time.perf_counter()
         raw = EvenLines(field, density_map(wk, d_name, d_sub, scale, X0 + 2 + sub_w)).run(wall)
-        svg, ng, nc = compose(raw, len(wall), name_d, sub_d, args.tol, args.eps, alt_fmt, args.comets)
+        svg, ng, nc = compose(raw, len(wall), name_d, sub_d, args.tol, args.eps, alt_fmt, args.comets, near_text)
         size = len(svg.encode())
         print(f"essai {it + 1} : espacement ×{scale:.2f}, {len(raw)} lignes, {nc} comètes, {ng} dégradés, {size / 1000:.1f} Ko, "
               f"{time.perf_counter() - t1:.0f} s", flush=True)
@@ -760,7 +771,7 @@ def main() -> None:
                 best = (size, svg, len(raw), ng, scale, nc)
         else:
             too_big = scale
-        if args.limit * 0.95 <= size <= args.limit:
+        if size <= args.limit:            # champ moyen : on ne remplit pas jusqu'à la limite, l'espacement reste celui choisi
             break
         if too_big is not None and fits is not None:
             scale = math.sqrt(too_big * fits)
