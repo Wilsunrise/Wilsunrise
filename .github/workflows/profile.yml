@@ -15,6 +15,9 @@ name: Profil quotidien
 # fichiers de l'autre pièce.
 # Lancées depuis une autre branche que main, les tâches avion ne publient rien : le rendu
 # reste un artefact du run (aperçu de PR).
+# La bannière (generator/banner.py) se calcule ici aussi, à la main : tâche « banniere » (solveur
+# Boltzmann sur réseau compilé, 4 cœurs, 120 min au plus) ; « banniere-essai » mesure seulement la
+# vitesse du solveur. Rien n'est publié : SVG, JSON et champ sont des artefacts du run, à commiter à la main.
 # (Un workflow ne peut être lancé à la main que s'il existe sur main : d'où une tâche ici
 # plutôt qu'un fichier de workflow séparé.)
 
@@ -26,8 +29,16 @@ on:
       tache:
         description: "profil : README ; voiture / avion : calcul OpenFOAM puis rendu ; -essai : pipeline éprouvé sans publier ; -rendu : rendu seul"
         type: choice
-        options: [profil, voiture, voiture-essai, voiture-rendu, avion, avion-essai, avion-rendu]
+        options: [profil, voiture, voiture-essai, voiture-rendu, avion, avion-essai, avion-rendu, banniere, banniere-essai]
         default: profil
+      banniere_args:
+        description: "bannière : options de generator/banner.py (ex. --cell 3 --traversals 1.8 --dens 1.0)"
+        type: string
+        default: ""
+      champ_run:
+        description: "bannière : numéro d'un run dont on reprend le champ calculé (artefact banniere-champ), pour ne refaire que le rendu"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -79,6 +90,52 @@ jobs:
           git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
           git commit -m "chore(profil): données du jour"
           git push
+
+  banniere:
+    name: Bannière (Boltzmann sur réseau compilé)
+    if: ${{ inputs.tache == 'banniere' || inputs.tache == 'banniere-essai' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r generator/requirements.txt numba==0.68.1
+      - name: Machine
+        run: nproc; free -g; lscpu | grep -E "Model name|^CPU\(s\)|MHz|Flags" | cut -c1-160
+      - name: Solveur compilé contre la référence numpy (petite grille)
+        run: python tests/test_banner.py
+      - name: Champ déjà calculé
+        if: ${{ inputs.champ_run != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.champ_run }}" -n banniere-champ -D work
+      - name: Essai de vitesse (pas de rendu)
+        if: ${{ inputs.tache == 'banniere-essai' }}
+        run: python generator/banner.py --steps 600 --solve-only ${{ inputs.banniere_args }}
+      - name: Calcul du champ et rendu
+        if: ${{ inputs.tache == 'banniere' }}
+        run: |
+          mkdir -p work
+          python generator/banner.py --field work/champ.npz --out work/banner.svg --info work/banner.json ${{ inputs.banniere_args }}
+          ls -l work | awk '{print $5, $9}'
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.tache == 'banniere' }}
+        with:
+          name: banniere
+          path: |
+            work/banner.svg
+            work/banner.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.tache == 'banniere' && inputs.champ_run == '' }}
+        with:
+          name: banniere-champ
+          path: work/champ.npz
+          if-no-files-found: error
+          retention-days: 14
 
   cfd:
     name: OpenFOAM (snappyHexMesh, simpleFoam)
