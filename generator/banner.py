@@ -148,15 +148,19 @@ DENS = 1.8                       # facteur d'espacement : lignes lâches, fond c
 
 # Espacement des lignes de courant (unités) : serré contre les lettres, plus lâche avec la distance,
 # resserré dans le sillage du nom, lâche autour du sous-titre (lisibilité).
-DS_NEAR, DS_SLOPE, DS_FAR = 2.0, 0.16, 7.0   # contre les lettres, pente, et loin (tout est multiplié par l'échelle d'ajustement)
+DS_NEAR, DS_SLOPE, DS_FAR = 2.0, 0.16, 3.0   # contre les lettres, pente, et loin (tout est multiplié par l'échelle d'ajustement)
 DS_SUB, DS_SUB_SLOPE = 3.0, 0.2
 DS_WAKE = 2.8                    # dans le sillage du nom
 DS_BEHIND = 5.0                  # juste derrière le sous-titre : peu de lignes, pour qu'il reste lisible
 SUB_KEEP = 2.6                   # les lignes restent à plus de 2,6 unités des lettres du sous-titre (le champ, lui, est inchangé)
-Q_KNOTS = np.array([0.063, 0.298, 1.151, 1.475, 1.631, 1.766])   # nœuds de vitesse (en U0) de la première bannière : palette identique
 WALL_GAP = 0.9                   # première ligne de chaque lettre : sur le contour exact décalé de 0,9 unité
 WALL_ALIGN = 0.55                # elle s'interrompt où l'air quitte la paroi (|u·t| < 0,55 |u| : arrêt, décollement)
 WALL_MIN = 5.0                   # longueur minimale d'un tronçon de paroi (unités)
+WALL_PROBE = 4.0                 # couleur de la ligne de paroi : vitesse de l'air qui longe la lettre, lue 4 unités plus au large
+# Répartition des couleurs de la bannière du 30.11.2026 (champ instantané, sur main) : part de la longueur des lignes
+# sous chaque nœud de l'échelle (niveaux 0, 1/5 … 1). Les nœuds de vitesse sont recalés sur les lignes de chaque
+# rendu pour retrouver exactement ces parts (autant de rouge et de jaune), quel que soit le champ.
+LEVEL_SHARE = [0.017, 0.155, 0.401, 0.546, 0.804, 0.995]
 
 
 def to_cells(x, y):
@@ -274,7 +278,10 @@ def wall_lines(name_polys, field: Field, gap: float, h: float = 0.35):
     proche suit le contour, et ne s'en écarte qu'aux points d'arrêt et de décollement. Le contour décalé
     (shapely, joints arrondis) est échantillonné tous les `h` ; on garde les tronçons où la vitesse locale
     est alignée sur le contour (|u·t| ≥ WALL_ALIGN |u|), orientés dans le sens de l'air ; le tronçon
-    s'arrête là où l'air ralentit jusqu'à l'arrêt, se retourne (recirculation) ou part vers le large."""
+    s'arrête là où l'air ralentit jusqu'à l'arrêt, se retourne (recirculation) ou part vers le large.
+    Couleur : la vitesse de l'air qui longe la lettre, lue WALL_PROBE unités plus au large (à 0,9 unité de
+    la paroi, l'air est presque arrêté : la ligne serait bleue partout, comme un liseré)."""
+    import shapely
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
@@ -291,6 +298,12 @@ def wall_lines(name_polys, field: Field, gap: float, h: float = 0.35):
         tan /= np.linalg.norm(tan, axis=1, keepdims=True)
         vel = np.array([field.vel(x, y) for x, y in pts])
         spd = np.linalg.norm(vel, axis=1)
+        # normale vers le large : le point décalé sort du contour décalé
+        nrm = np.stack([tan[:, 1], -tan[:, 0]], axis=1)
+        probe = pts + WALL_PROBE * nrm
+        flip = shapely.contains_xy(poly, probe[:, 0], probe[:, 1])
+        probe[flip] = pts[flip] - WALL_PROBE * nrm[flip]
+        outer = np.array([math.hypot(*field.vel(x, y)) for x, y in probe])
         ut = (vel * tan).sum(1)
         sign = np.where((np.abs(ut) >= WALL_ALIGN * spd) & (spd > 0.01), np.sign(ut), 0).astype(int)
         if (sign == sign[0]).all():                        # même sens tout autour (ou nulle part)
@@ -306,7 +319,7 @@ def wall_lines(name_polys, field: Field, gap: float, h: float = 0.35):
             idx = idx if sg > 0 else idx[::-1]
             inside = (pts[idx, 0] >= 0) & (pts[idx, 0] <= W) & (pts[idx, 1] >= 0) & (pts[idx, 1] <= H)
             if inside.all():
-                out.append((pts[idx], spd[idx]))
+                out.append((pts[idx], outer[idx]))     # couleur : l'air qui longe la lettre, pas la couche ralentie
     return out
 
 
@@ -533,9 +546,14 @@ def stops_for(lv: np.ndarray, tol: float = 26.0):
 
 # --------------------------------------------------------------------------- SVG
 
-N_COMETS = 55        # lignes animées (une comète chacune) : les plus visibles ; les autres restent fixes
+N_COMETS = 60        # lignes animées (une comète chacune) : les plus visibles, réparties par zone ; les autres restent fixes
+SHORT, SHORT_MIN = 260.0, 60.0    # ligne courte (creux, tourbillons) : comète courte ; en dessous de 60 unités, pas de comète
+PER_S, TAIL_S, HEAD_S = 160.0, 34.0, 6.0
+STEP_FPS = 24        # les comètes avancent par pas de 1/24 s, toutes sur la même horloge : le navigateur ne redessine
+                     # l'image que 24 fois par seconde au lieu de 60 (plus que la voiture, 15, et l'avion, 12)
+ZONE_SHARE = {"haut": 0.3, "bas": 0.3, "sillage": 0.23, "creux": 0.17}   # 18, 18, 14 et 10 comètes sur 60
 TAIL, HEAD = 70.0, 9.0
-PER = 1000.0         # motif le long d'une ligne animée : une comète tous les 1000 (plus que la largeur) : une à la fois
+PER = 340.0          # motif le long d'une ligne animée : une comète tous les 340 unités, comme la bannière de main
 FADE, FADE_TO = 60.0, 0.22   # atténuation des lignes sur les 60 dernières unités, jusqu'à 22 %
 PACE = 75.0          # unités/s d'une comète dans l'air à U0 : sa vitesse suit celle de sa ligne
 
@@ -573,7 +591,8 @@ def build_svg(name_d, sub_d, lines, grads, alt) -> str:
     Les lignes sans comète sont des tracés simples. Les lignes à comète (au plus N_COMETS) sont définies une
     fois dans <defs> et clonées en quatre couches (base, traîne, milieu, tête), décalées par stroke-dashoffset.
     Dans une <img>, le navigateur redessine toute l'image à chaque pas de l'animation : moins de couches animées
-    et pas de masque, c'est d'autant moins de travail par image."""
+    et pas de masque, c'est d'autant moins de travail par image. Les comètes avancent par pas (steps), calées sur
+    une horloge commune à STEP_FPS images par seconde : entre deux pas, rien ne change, rien n'est redessiné."""
     gdefs, paths, statics, groups = [], [], [], []
     for k, stops in enumerate(grads):
         st = "".join(f'<stop offset="{off(o)}" stop-color="{c}"/>' for o, c in stops)
@@ -581,28 +600,37 @@ def build_svg(name_d, sub_d, lines, grads, alt) -> str:
     n_anim = 0
     for d, k, comet, wall in lines:
         if comet is None:
-            statics.append(f'<path class="{"w" if wall else "b"}" d="{d}" stroke="url(#g{k})"/>')
+            statics.append(f'<path class="b" d="{d}" stroke="url(#g{k})"/>')   # paroi comprise : même trait que l'air
             continue
         per, phase, dur = comet
+        k_steps = max(1, round(dur * STEP_FPS))           # durée et retard calés sur une horloge commune à STEP_FPS
+        dur = k_steps / STEP_FPS
+        delay = round(-phase * dur * STEP_FPS) / STEP_FPS
         i = n_anim
         n_anim += 1
         paths.append(f'<path id="l{i}" d="{d}" stroke="url(#g{k})"/>')
-        groups.append(f'<g style="stroke-dashoffset:{phase * per:.0f};--d:{-phase * dur:.2f}s;--t:{dur:.2f}s">'
+        short = ' class="s"' if per == PER_S else ""
+        groups.append(f'<g{short} style="stroke-dashoffset:{phase * per:.0f};--d:{delay:.6f}s;--t:{dur:.6f}s;--s:steps({k_steps})">'
                       f'<use href="#l{i}" class="b"/><use href="#l{i}" class="t"/>'
                       f'<use href="#l{i}" class="m"/><use href="#l{i}" class="h"/></g>')
     css = (
         # sur les <use> : le clone hérite de fill et stroke-* (une règle sur le <path> de <defs> ne l'atteint pas)
-        "use,.b,.w{fill:none;stroke-linecap:round;stroke-linejoin:round}"
+        "use,.b{fill:none;stroke-linecap:round;stroke-linejoin:round}"
         ".b{stroke-width:.7px;opacity:.45}"
-        ".w{stroke-width:.8px;opacity:.6}"
         # motif d'une comète par période de PER unités : plus long que les lignes, une seule comète à la fois
         f".t{{stroke-width:1.1px;opacity:.35;stroke-dasharray:{TAIL:g} {PER - TAIL:g}}}"
         f".m{{stroke-width:1.5px;opacity:.65;stroke-dasharray:0 {TAIL / 2:g} {TAIL / 2:g} {PER - TAIL:g}}}"
         f".h{{stroke-width:2.4px;stroke-dasharray:0 {TAIL - HEAD:g} {HEAD:g} {PER - TAIL:g}}}"
         "@media (prefers-reduced-motion:no-preference){.t,.m,.h{animation-name:f;"
-        "animation-duration:var(--t);animation-delay:var(--d);animation-timing-function:linear;"
+        "animation-duration:var(--t);animation-delay:var(--d);animation-timing-function:var(--s);"
         "animation-iteration-count:infinite}}"
         f"@keyframes f{{from{{stroke-dashoffset:{PER:g}}}to{{stroke-dashoffset:0}}}}"
+        # lignes courtes (creux) : comète courte sur un motif court
+        f".s>.t{{stroke-dasharray:{TAIL_S:g} {PER_S - TAIL_S:g}}}"
+        f".s>.m{{stroke-dasharray:0 {TAIL_S / 2:g} {TAIL_S / 2:g} {PER_S - TAIL_S:g}}}"
+        f".s>.h{{stroke-dasharray:0 {TAIL_S - HEAD_S:g} {HEAD_S:g} {PER_S - TAIL_S:g}}}"
+        "@media (prefers-reduced-motion:no-preference){.s>*{animation-name:g}}"
+        f"@keyframes g{{from{{stroke-dashoffset:{PER_S:g}}}to{{stroke-dashoffset:0}}}}"
     )
     fy = H - FADE
     return (
@@ -633,41 +661,77 @@ def mix_bg(t: float) -> str:
     return "#%02x%02x%02x" % tuple(int(round(v)) for v in a + (b - a) * t)
 
 
-def pick_comets(lines_raw, profs, wall_n: int, n_max: int, near_text) -> list[int]:
-    """Lignes qui portent une comète : les plus visibles, réparties dans l'image.
+NAME_END = 700.0     # bout du nom (fixé à la mise en forme)
 
-    Visibilité : longueur dans l'image × (0,4 + niveau de vitesse moyen : les lignes chaudes ressortent
-    plus que les bleues). Puis, de la plus visible à la moins visible, une ligne est prise si la majorité
-    de son tracé passe à plus de 5 unités des lignes déjà prises (pas deux comètes côte à côte).
-    Les lignes de paroi (les `wall_n` premières) restent fixes : elles dessinent le contour des lettres, et
-    une ligne qui frôle le texte (plus de 5 % de son tracé à moins de 6 unités du nom ou du sous-titre) n'en
-    porte pas non plus : une comète ne passe jamais sur une lettre."""
-    score = []
+
+def zone_of(p: np.ndarray, d_name_at) -> str:
+    """Zone d'une ligne, pour répartir les comètes : creux (entre et contre les lettres), sillage, haut, bas."""
+    cx, cy = float(p[:, 0].mean()), float(p[:, 1].mean())
+    if float(np.mean(d_name_at(p) < 12)) > 0.5:
+        return "creux"
+    if cx > NAME_END:
+        return "sillage"
+    return "haut" if cy < NAME_BASE - 40 else "bas"
+
+
+def pick_comets(lines_raw, profs, wall_n: int, n_max: int, near_text, d_name_at) -> list[int]:
+    """Lignes qui portent une comète : les plus visibles, réparties dans toute l'image.
+
+    Visibilité : longueur dans l'image × (0,4 + niveau de vitesse moyen : les lignes chaudes ressortent).
+    Les candidates sont rangées par zone (haut, bas, sillage, creux) et prises à tour de rôle, la plus
+    visible de chaque zone d'abord, jusqu'au quota de la zone (ZONE_SHARE) ; une ligne est écartée si la majorité de son tracé passe à moins de
+    5 unités des lignes déjà prises (pas deux comètes côte à côte). Jamais sur une ligne de paroi (les
+    `wall_n` premières), ni sur une ligne qui frôle le texte (`near_text`) : une comète ne passe pas
+    sur une lettre."""
+    zones: dict[str, list[tuple[float, int]]] = {}
     for i, ((p, _), (lv, (a, b))) in enumerate(zip(lines_raw, profs)):
         if i < wall_n or near_text(p) > 0.05:
             continue
         length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
-        score.append((length * (0.4 + float(lv[a:b + 1].mean())), i))
-    score.sort(reverse=True)
-    taken, cells = [], set()
-    for _, i in score:
-        p = lines_raw[i][0][::12]
-        keys = {(int(x // 5), int(y // 5)) for x, y in p}
-        near = sum(any((kx + dx, ky + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)) for kx, ky in keys)
-        if near > 0.5 * len(keys):
+        if length < SHORT_MIN:
             continue
-        taken.append(i)
-        cells |= keys
-        if len(taken) >= n_max:
-            break
+        zones.setdefault(zone_of(p, d_name_at), []).append((length * (0.4 + float(lv[a:b + 1].mean())), i))
+    for z in zones.values():
+        z.sort(reverse=True)
+    taken, cells = [], set()
+    order = sorted(zones)                                  # ordre fixe : déterministe
+    quota = {z: round(n_max * ZONE_SHARE.get(z, 0)) for z in order}
+    while len(taken) < n_max and any(zones[z] and quota[z] for z in order):
+        for z in order:
+            while zones[z] and quota[z]:
+                _, i = zones[z].pop(0)
+                pts = lines_raw[i][0][::12]
+                keys = {(int(x // 5), int(y // 5)) for x, y in pts}
+                near = sum(k in cells for k in keys)              # cases de 5 unités déjà occupées par une comète
+                if near > 0.5 * len(keys):
+                    continue
+                taken.append(i)
+                cells |= keys
+                quota[z] -= 1
+                break
+            if len(taken) >= n_max:
+                break
     return sorted(taken)
 
 
-def compose(lines_raw, wall_n, name_d, sub_d, tol: float, eps: float, alt_fmt: str, n_comets: int, near_text):
-    """Lignes brutes → SVG : simplification, couleurs, dégradés mutualisés, comètes. Retourne (svg, nb de dégradés, nb de comètes)."""
+def speed_knots(lines_raw) -> np.ndarray:
+    """Nœuds de vitesse de l'échelle, recalés sur les lignes : quantiles de la vitesse le long des tracés,
+    pondérés par la longueur, aux parts LEVEL_SHARE. Même répartition des couleurs que la bannière de main."""
+    sp = np.concatenate([s[:-1] for _, s in lines_raw])
+    w = np.concatenate([np.linalg.norm(np.diff(p, axis=0), axis=1) for p, _ in lines_raw])
+    o = np.argsort(sp)
+    cum = np.cumsum(w[o]) / w.sum()
+    q = np.interp(LEVEL_SHARE, cum, sp[o])
+    return np.maximum.accumulate(q + np.arange(len(q)) * 1e-6)
+
+
+def compose(lines_raw, wall_n, name_d, sub_d, tol: float, eps: float, alt_fmt: str, n_comets: int, near_text, d_name_at):
+    """Lignes brutes → SVG : simplification, couleurs, dégradés mutualisés, comètes.
+    Retourne (svg, nb de dégradés, nb de comètes, nœuds de vitesse)."""
     rng = np.random.default_rng(1952)
-    profs = [profile(p, sp, Q_KNOTS) for p, sp in lines_raw]
-    comets = set(pick_comets(lines_raw, profs, wall_n, n_comets, near_text))
+    q = speed_knots(lines_raw)
+    profs = [profile(p, sp, q) for p, sp in lines_raw]
+    comets = set(pick_comets(lines_raw, profs, wall_n, n_comets, near_text, d_name_at))
     leaders, assign = pool(profs, tol)
     grads = [stops_for(lv) for lv in leaders]
     lines = []
@@ -676,9 +740,12 @@ def compose(lines_raw, wall_n, name_d, sub_d, tol: float, eps: float, alt_fmt: s
         ph = float(rng.random())
         comet = None
         if i in comets:
-            comet = (PER, ph, PER / (PACE * max(float(sp.mean()), 0.08)))
+            length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
+            per = PER if length >= SHORT else PER_S          # ligne courte (creux) : comète courte, motif court
+            comet = (per, ph, per / (PACE * max(float(sp.mean()), 0.08)))
         lines.append((rel_path(p[k]), assign[i], comet, i < wall_n))
-    return build_svg(name_d, sub_d, lines, grads, alt_fmt.format(n=len(lines))), len(grads), len(comets)
+    svg = build_svg(name_d, sub_d, lines, grads, alt_fmt.format(n=len(lines)))
+    return svg, len(grads), len(comets), q
 
 
 # --------------------------------------------------------------------------- principal
@@ -705,7 +772,9 @@ def main() -> None:
     args = ap.parse_args()
     CELL = float(args.cell)
 
+    global NAME_END
     name_d, name_polys, name_w = shape_text(NAME, NAME_FONT, NAME_SIZE, X0, NAME_BASE, NAME_TRACK)
+    NAME_END = X0 + name_w
     sub_d, sub_polys, sub_w = shape_text(SUB, SUB_FONT, SUB_SIZE, X0 + 2, SUB_BASE)
     nx, ny = int((W + PAD_L + PAD_R) * CELL), int((H + 2 * PAD_Y) * CELL)
     t0 = time.perf_counter()
@@ -741,14 +810,15 @@ def main() -> None:
     field = Field(mean["ux"] if use_mean else ux, mean["uy"] if use_mean else uy, keep)
     wk = disturbance(field)
     wall = wall_lines(name_polys, field, args.wall_gap)
-    d_text = np.minimum(d_name, d_sub)
+    def at(arr, p: np.ndarray) -> np.ndarray:
+        cx, cy = to_cells(p[:, 0], p[:, 1])
+        return arr[np.clip(cy.astype(int), 0, arr.shape[0] - 1), np.clip(cx.astype(int), 0, arr.shape[1] - 1)]
 
     def near_text(p: np.ndarray) -> float:
-        """Part du tracé à moins de 6 unités du nom ou du sous-titre."""
-        cx, cy = to_cells(p[:, 0], p[:, 1])
-        j = np.clip(cx.astype(int), 0, d_text.shape[1] - 1)
-        i = np.clip(cy.astype(int), 0, d_text.shape[0] - 1)
-        return float((d_text[i, j] < 6).mean())
+        """Part du tracé à moins de 2,5 unités du nom (la ligne de paroi est à 0,9) ou de 6 unités du sous-titre."""
+        return float(((at(d_name, p) < 2.5) | (at(d_sub, p) < 6)).mean())
+
+    d_name_at = lambda p: at(d_name, p)
     print(f"paroi : {len(wall)} tronçons sur le contour des lettres, {sum(len(p) for p, _ in wall) * 0.35:.0f} unités", flush=True)
     alt_fmt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé "
                f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "
@@ -760,14 +830,14 @@ def main() -> None:
     for it in range(args.fit):
         t1 = time.perf_counter()
         raw = EvenLines(field, density_map(wk, d_name, d_sub, scale, X0 + 2 + sub_w)).run(wall)
-        svg, ng, nc = compose(raw, len(wall), name_d, sub_d, args.tol, args.eps, alt_fmt, args.comets, near_text)
+        svg, ng, nc, q = compose(raw, len(wall), name_d, sub_d, args.tol, args.eps, alt_fmt, args.comets, near_text, d_name_at)
         size = len(svg.encode())
         print(f"essai {it + 1} : espacement ×{scale:.2f}, {len(raw)} lignes, {nc} comètes, {ng} dégradés, {size / 1000:.1f} Ko, "
               f"{time.perf_counter() - t1:.0f} s", flush=True)
         if size <= args.limit:
             fits = scale
             if best is None or size > best[0]:
-                best = (size, svg, len(raw), ng, scale, nc)
+                best = (size, svg, len(raw), ng, scale, nc, q)
         else:
             too_big = scale
         if size <= args.limit:            # champ moyen : on ne remplit pas jusqu'à la limite, l'espacement reste celui choisi
@@ -778,7 +848,7 @@ def main() -> None:
             scale *= max(0.5, min(2.0, (size / (0.97 * args.limit)) ** 1.5))
     if best is None:
         raise SystemExit(f"impossible de tenir sous {args.limit} octets en {args.fit} essais")
-    size, svg, n_lines, n_grads, scale, n_comets = best
+    size, svg, n_lines, n_grads, scale, n_comets, q = best
     args.out.write_text(svg, encoding="utf-8")
 
     alt = alt_fmt.format(n=n_lines)
@@ -790,7 +860,7 @@ def main() -> None:
         "field": "moyenne temporelle" if use_mean else "instant",
         **({"avg_samples": mean["samples"], "avg_from_step": mean["avg_from"]} if use_mean else {}),
         "gradients": n_grads, "line_spacing_factor": round(scale, 3),
-        "speed_knots_over_u0": [float(v) for v in Q_KNOTS],
+        "speed_knots_over_u0": [round(float(v), 3) for v in q], "level_share": LEVEL_SHARE,
         "svg_bytes": size, "alt": alt,
     }
     args.info.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
