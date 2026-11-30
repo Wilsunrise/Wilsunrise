@@ -1,0 +1,25 @@
+{
+  "date": "2026-11-29",
+  "grid": [
+    1080,
+    380
+  ],
+  "cells_per_unit": 1.0,
+  "steps": 26000,
+  "u0": 0.08,
+  "re": 500,
+  "re_length": "hauteur des capitales",
+  "tau": 0.5295,
+  "seconds": 519.1,
+  "lines": 129,
+  "speed_knots_over_u0": [
+    0.063,
+    0.298,
+    1.151,
+    1.475,
+    1.631,
+    1.766
+  ],
+  "svg_bytes": 144516,
+  "alt": "Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé (Boltzmann sur réseau, Reynolds 500) : 129 lignes de courant, colorées du bleu (air lent) au rouge (air rapide), contournent les lettres et se troublent dans leur sillage."
+}

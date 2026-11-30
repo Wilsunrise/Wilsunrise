@@ -111,7 +111,9 @@ class LBM:
         self.qyy = (k * W * 4.5 * (cy * cy - 1 / 3)).astype(np.float32)
         self.qxy = (k * W * 9.0 * cx * cy).astype(np.float32)
         self.cxx, self.cyy, self.cxy = cx * cx, cy * cy, cx * cy
-        shape = (NY, NX)
+        shape = solid.shape            # (lignes, colonnes) : la bannière réutilise ce solveur
+        ny, nx = shape
+        self.nx = nx
         self.f = np.empty((9,) + shape, np.float32)
         self.post = np.empty_like(self.f)
         self.feq(np.ones(shape, np.float32), np.zeros(shape, np.float32), np.zeros(shape, np.float32), self.f)
@@ -121,8 +123,8 @@ class LBM:
         self.slices = []
         for i in range(9):
             sy, sx = int(CY[i]), int(CX[i])
-            dst = (slice(max(sy, 0), NY + min(sy, 0)), slice(max(sx, 0), NX + min(sx, 0)))
-            src = (slice(max(-sy, 0), NY + min(-sy, 0)), slice(max(-sx, 0), NX + min(-sx, 0)))
+            dst = (slice(max(sy, 0), ny + min(sy, 0)), slice(max(sx, 0), nx + min(sx, 0)))
+            src = (slice(max(-sy, 0), ny + min(-sy, 0)), slice(max(-sx, 0), nx + min(-sx, 0)))
             self.slices.append((dst, src))
 
     @staticmethod
@@ -178,8 +180,8 @@ class LBM:
         for i in (3, 6, 7):
             f[i, :, -1] = f[i, :, -2]
         # haut et bas : équilibre de l'écoulement amont
-        one = np.ones((2, NX), np.float32)
-        edge = self.feq(one, one * u_in, one * 0, np.empty((9, 2, NX), np.float32))
+        one = np.ones((2, self.nx), np.float32)
+        edge = self.feq(one, one * u_in, one * 0, np.empty((9, 2, self.nx), np.float32))
         f[:, 0, :], f[:, -1, :] = edge[:, 0], edge[:, 1]
         self.step_no += 1
 

@@ -3,3 +3,5 @@ fonttools==4.69.1
 brotli==1.2.1
 numpy==2.3.5
 pillow==13.0.0
+scipy==1.16.3
+uharfbuzz==0.57.0
