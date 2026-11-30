@@ -150,6 +150,8 @@ LIMIT = 150_000                  # poids maximal du SVG (octets)
 DS_NEAR, DS_SLOPE, DS_FAR = 2.0, 0.16, 7.0   # contre les lettres, pente, et loin (tout est multiplié par l'échelle d'ajustement)
 DS_SUB, DS_SUB_SLOPE = 3.0, 0.2
 DS_WAKE = 2.8                    # dans le sillage du nom
+DS_BEHIND = 5.0                  # juste derrière le sous-titre : peu de lignes, pour qu'il reste lisible
+SUB_KEEP = 2.6                   # les lignes restent à plus de 2,6 unités des lettres du sous-titre (le champ, lui, est inchangé)
 Q_KNOTS = np.array([0.063, 0.298, 1.151, 1.475, 1.631, 1.766])   # nœuds de vitesse (en U0) de la première bannière : palette identique
 HALO_NAME, HALO_SUB = 3.0, 2.4   # liseré de la couleur du fond sous les lettres (unités de trait)
 
@@ -241,7 +243,7 @@ def disturbance(field: Field) -> np.ndarray:
     return np.clip((dev - 0.06) / 0.3, 0, 1)
 
 
-def density_map(wk: np.ndarray, d_name: np.ndarray, d_sub: np.ndarray, scale: float) -> np.ndarray:
+def density_map(wk: np.ndarray, d_name: np.ndarray, d_sub: np.ndarray, scale: float, sub_end: float) -> np.ndarray:
     """Espacement local des lignes (unités), sur une grille d'une maille par unité du viewBox.
 
     Serré contre les lettres et dans le sillage du nom ; plus lâche avec la distance et autour du
@@ -253,7 +255,11 @@ def density_map(wk: np.ndarray, d_name: np.ndarray, d_sub: np.ndarray, scale: fl
     ds = np.minimum(ds, DS_SUB + DS_SUB_SLOPE * sub(d_sub))
     wake = DS_FAR - (DS_FAR - DS_WAKE) * wk
     wake = np.where(sub(d_sub) < 14, DS_FAR, wake)
-    return scale * np.minimum(ds, wake)
+    ds = np.minimum(ds, wake)
+    ny, nx = ds.shape
+    xs, ys = (np.arange(nx) - PAD_L)[None, :], (np.arange(ny) - PAD_Y)[:, None]
+    behind = (xs > sub_end - 8) & (np.abs(ys - (SUB_BASE - 6)) < 22)       # zone derrière le sous-titre
+    return scale * np.where(behind, np.maximum(ds, DS_BEHIND), ds)
 
 
 class EvenLines:
@@ -619,7 +625,8 @@ def main() -> None:
     if args.solve_only:
         return
 
-    field = Field(ux, uy, solid)
+    keep = solid | (d_sub <= SUB_KEEP)    # où les lignes n'entrent pas (le calcul, lui, a utilisé `solid`)
+    field = Field(ux, uy, keep)
     wk = disturbance(field)
     alt_fmt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé "
                f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "
@@ -630,7 +637,7 @@ def main() -> None:
     best, scale, too_big, fits = None, args.dens, None, None
     for it in range(args.fit):
         t1 = time.perf_counter()
-        raw = EvenLines(field, density_map(wk, d_name, d_sub, scale)).run(solid)
+        raw = EvenLines(field, density_map(wk, d_name, d_sub, scale, X0 + 2 + sub_w)).run(keep)
         svg, ng = compose(raw, name_d, sub_d, args.tol, args.eps, alt_fmt)
         size = len(svg.encode())
         print(f"essai {it + 1} : espacement ×{scale:.2f}, {len(raw)} lignes, {ng} dégradés, {size / 1000:.1f} Ko, "
