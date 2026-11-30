@@ -1,23 +1,25 @@
 """Bannière du profil : le nom est un obstacle dans un vrai écoulement 2D.
 
-Calcul (lancé à la main, pas chaque nuit : le résultat ne dépend pas de la date) :
+Calcul (lancé à la main sur GitHub Actions, jamais sur un portable ; le résultat ne dépend pas de la date) :
 - « Wilson Sevou » et la ligne de sous-titre sont mis en forme par HarfBuzz (crénage compris),
   puis leurs contours, exactement ceux qui sont dessinés, deviennent le masque solide du
-  solveur Boltzmann sur réseau de generator/flow.py (D2Q9, BGK régularisée) ;
+  solveur Boltzmann sur réseau de generator/banner_lbm.py (D2Q9, BGK régularisée, numba parallèle) ;
+- grille fine : 3 mailles par unité du viewBox, un jambage des lettres fait une quarantaine de mailles ;
 - l'air entre à gauche à vitesse uniforme ; après la mise en régime, le champ d'un instant est
   gardé : derrière les lettres, le sillage s'est mis à osciller ;
-- environ 110 lignes de courant partent de l'entrée, régulièrement espacées (donc à débit égal),
-  et sont intégrées (Runge-Kutta 4) dans ce champ : elles contournent les lettres et se
-  troublent derrière.
+- lignes de courant à espacement variable (Jobard et Lefer, 1997, avec une densité locale) : une
+  couronne de graines à ~2 unités des lettres fait épouser leur contour, l'espacement s'élargit avec la
+  distance, il se resserre dans le sillage et reste lâche autour du sous-titre. L'espacement global est
+  ajusté pour que le SVG reste sous 150 Ko.
 
 Rendu : SVG animé, sans JavaScript ni ressource externe. Chaque ligne est un tracé fin, coloré
-par la vitesse locale avec l'échelle de la voiture (bleu lent → rouge rapide, étalée sur les
-mêmes percentiles). Des comètes avancent le long des tracés (stroke-dashoffset, boucle raccord) ;
-avec prefers-reduced-motion, elles restent figées. Lettres en tracés vectoriels (IBM Plex Sans,
-OFL) : aucune police embarquée.
+par la vitesse locale avec l'échelle de la voiture (bleu lent → rouge rapide ; mêmes nœuds de vitesse
+que la première bannière). Les dégradés sont mutualisés entre lignes de couleurs voisines. Des comètes
+avancent le long des tracés (stroke-dashoffset, boucle raccord) ; avec prefers-reduced-motion, elles
+restent figées. Lettres en tracés vectoriels (IBM Plex Sans, OFL) : aucune police embarquée.
 
 Sorties : assets/banner.svg, data/banner.json.
-Usage : python generator/banner.py [--steps N] [--out assets/banner.svg]
+Usage : python generator/banner.py [--cell 3] [--field champ.npz] [--out assets/banner.svg]
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ASSETS, FONTS, ROOT, esc  # noqa: E402
-from flow import LBM  # noqa: E402
+import banner_lbm  # noqa: E402
 
 TZ = ZoneInfo("Europe/Paris")
 
@@ -133,13 +135,25 @@ def shape_text(text: str, font_file: str, size: float, x0: float, base: float, t
 
 # --------------------------------------------------------------------------- masque et calcul
 
-CELL = 1.0                       # mailles par unité du viewBox
-PAD_L, PAD_R, PAD_Y = 110, 130, 60   # domaine de calcul plus grand que l'image (entrée, sortie, haut/bas)
-U0 = 0.08                        # vitesse amont (réseau)
-RE = 500                         # Reynolds sur la hauteur des capitales
-MARGIN = 2.0                     # les lignes restent à distance des lettres (unités)
-STEPS = 26000                    # ≈ 2 traversées du domaine
-DSEP = 5.2                       # écart entre lignes de courant voisines (unités)
+CELL = 3.0                       # mailles par unité du viewBox (entier) : un jambage de Plex Bold (≈ 13 unités) fait ≈ 40 mailles
+PAD_L, PAD_R, PAD_Y = 70, 110, 50    # domaine de calcul plus grand que l'image (entrée, sortie, haut/bas)
+U0 = 0.10                        # vitesse amont (réseau) : Mach 0,17
+RE = 500                         # Reynolds sur la hauteur des capitales (comme la première bannière)
+INLET_RAMP = 1500                # pas de montée de la vitesse d'entrée, à 1 maille par unité (× CELL)
+TRAVERSALS = 1.8                 # durée du calcul, en traversées du domaine à U0 (la première bannière : 1,9)
+MARGIN = 1.2                     # les lignes restent à plus de 1,2 unité des lettres (unités)
+SUB_GROW, SUB_CLOSE = 1.6, 4.0   # sous-titre : épaissi puis fermé en une seule bande (unités)
+LIMIT = 150_000                  # poids maximal du SVG (octets)
+
+# Espacement des lignes de courant (unités) : serré contre les lettres, plus lâche avec la distance,
+# resserré dans le sillage du nom, lâche autour du sous-titre (lisibilité).
+DS_NEAR, DS_SLOPE, DS_FAR = 2.0, 0.16, 7.0   # contre les lettres, pente, et loin (tout est multiplié par l'échelle d'ajustement)
+DS_SUB, DS_SUB_SLOPE = 3.0, 0.2
+DS_WAKE = 2.8                    # dans le sillage du nom
+DS_BEHIND = 5.0                  # juste derrière le sous-titre : peu de lignes, pour qu'il reste lisible
+SUB_KEEP = 2.6                   # les lignes restent à plus de 2,6 unités des lettres du sous-titre (le champ, lui, est inchangé)
+Q_KNOTS = np.array([0.063, 0.298, 1.151, 1.475, 1.631, 1.766])   # nœuds de vitesse (en U0) de la première bannière : palette identique
+HALO_NAME, HALO_SUB = 3.0, 2.4   # liseré de la couleur du fond sous les lettres (unités de trait)
 
 
 def to_cells(x, y):
@@ -166,18 +180,32 @@ def rasterize(polys, nx: int, ny: int) -> np.ndarray:
     return inside
 
 
+def edt_units(mask: np.ndarray) -> np.ndarray:
+    """Distance (unités du viewBox) de chaque maille à la plus proche maille vraie du masque."""
+    return ndimage.distance_transform_edt(~mask) / CELL
+
+
+def build_masks(name_polys, sub_polys, nx: int, ny: int):
+    """Solide du calcul, et distances (unités) aux contours du nom et du sous-titre.
+
+    Lettres pleines (trous des o, e… bouchés : de l'air enfermé ne compte pas), puis une marge.
+    Le sous-titre est un obstacle aussi, épaissi puis fermé : les lignes passent autour, pas au travers.
+    Les dilatations se font par distance euclidienne (plus rapides que des éléments structurants de
+    plusieurs dizaines de mailles sur cette grille)."""
+    name_m = ndimage.binary_fill_holes(rasterize(name_polys, nx, ny))
+    sub_m = ndimage.binary_fill_holes(rasterize(sub_polys, nx, ny))
+    d_name, d_sub = edt_units(name_m), edt_units(sub_m)
+    grown = d_sub <= SUB_GROW
+    closed = ndimage.distance_transform_edt(edt_units(grown) <= SUB_CLOSE) / CELL > SUB_CLOSE   # fermeture = dilatation puis érosion
+    return (d_name <= MARGIN) | closed, d_name, d_sub
+
+
 def solve(solid: np.ndarray, height: float, steps: int):
     nu = U0 * height * CELL / RE
-    sim = LBM(solid, U0, nu)
-    t0 = time.perf_counter()
-    for k in range(steps):
-        sim.step()
-        if k and k % 2000 == 0:
-            print(f"  pas {k}/{steps}  {time.perf_counter() - t0:.0f} s", flush=True)
-    _, ux, uy = sim.macro()
-    ux, uy = ux.astype(np.float64), uy.astype(np.float64)
-    ux[solid] = uy[solid] = 0
-    return ux, uy, sim.tau, time.perf_counter() - t0
+    ux, uy, tau, secs = banner_lbm.solve(
+        solid, U0, nu, steps, int(INLET_RAMP * CELL),
+        report=lambda n, s: print(f"  pas {n}/{steps}  {s:.0f} s", flush=True))
+    return ux, uy, tau, secs
 
 
 # --------------------------------------------------------------------------- lignes de courant
@@ -186,7 +214,7 @@ class Field:
     """Vitesse interpolée (bilinéaire) en un point du viewBox, en unités de U0."""
 
     def __init__(self, ux: np.ndarray, uy: np.ndarray, solid: np.ndarray):
-        self.ux, self.uy, self.solid = ux / U0, uy / U0, solid
+        self.ux, self.uy, self.solid = (ux / U0).astype(np.float32), (uy / U0).astype(np.float32), solid
         self.ny, self.nx = solid.shape
 
     def vel(self, x: float, y: float) -> tuple[float, float]:
@@ -196,40 +224,73 @@ class Field:
         if not (0 <= i < self.nx - 1 and 0 <= j < self.ny - 1):
             return 0.0, 0.0
         tx, ty = fx - i, fy - j
-        ux, uy = self.ux, self.uy
-        u = (ux[j, i] * (1 - tx) + ux[j, i + 1] * tx) * (1 - ty) + (ux[j + 1, i] * (1 - tx) + ux[j + 1, i + 1] * tx) * ty
-        v = (uy[j, i] * (1 - tx) + uy[j, i + 1] * tx) * (1 - ty) + (uy[j + 1, i] * (1 - tx) + uy[j + 1, i + 1] * tx) * ty
-        return float(u), float(v)
+        a, b = self.ux.item, self.uy.item
+        u = (a(j, i) * (1 - tx) + a(j, i + 1) * tx) * (1 - ty) + (a(j + 1, i) * (1 - tx) + a(j + 1, i + 1) * tx) * ty
+        v = (b(j, i) * (1 - tx) + b(j, i + 1) * tx) * (1 - ty) + (b(j + 1, i) * (1 - tx) + b(j + 1, i + 1) * tx) * ty
+        return u, v
 
     def blocked(self, x: float, y: float) -> bool:
         cx, cy = to_cells(x, y)
-        return bool(self.solid[int(cy), int(cx)])
+        return bool(self.solid.item(int(cy), int(cx)))
+
+
+def disturbance(field: Field) -> np.ndarray:
+    """Perturbation de l'écoulement (0 : uniforme, 1 : très perturbé), sur une grille d'une maille par unité."""
+    s = int(CELL)
+    ny, nx = field.ux.shape[0] // s, field.ux.shape[1] // s
+    dev = np.hypot(field.ux - 1.0, field.uy)
+    dev = ndimage.gaussian_filter(dev[:ny * s, :nx * s].reshape(ny, s, nx, s).mean((1, 3)), 2.0)
+    return np.clip((dev - 0.06) / 0.3, 0, 1)
+
+
+def density_map(wk: np.ndarray, d_name: np.ndarray, d_sub: np.ndarray, scale: float, sub_end: float) -> np.ndarray:
+    """Espacement local des lignes (unités), sur une grille d'une maille par unité du viewBox.
+
+    Serré contre les lettres et dans le sillage du nom ; plus lâche avec la distance et autour du
+    sous-titre (lisibilité). `scale` multiplie le tout : c'est ce qui sert à tenir le poids maximal du SVG
+    (les lignes naissent près des lettres et traversent l'image : le poids suit leur nombre)."""
+    s = int(CELL)
+    sub = lambda a: a[s // 2::s, s // 2::s]
+    ds = np.minimum(DS_FAR, DS_NEAR + DS_SLOPE * sub(d_name))
+    ds = np.minimum(ds, DS_SUB + DS_SUB_SLOPE * sub(d_sub))
+    wake = DS_FAR - (DS_FAR - DS_WAKE) * wk
+    wake = np.where(sub(d_sub) < 14, DS_FAR, wake)
+    ds = np.minimum(ds, wake)
+    ny, nx = ds.shape
+    xs, ys = (np.arange(nx) - PAD_L)[None, :], (np.arange(ny) - PAD_Y)[:, None]
+    behind = (xs > sub_end - 8) & (np.abs(ys - (SUB_BASE - 6)) < 22)       # zone derrière le sous-titre
+    return scale * np.where(behind, np.maximum(ds, DS_BEHIND), ds)
 
 
 class EvenLines:
-    """Lignes de courant régulièrement espacées (Jobard et Lefer, 1997).
+    """Lignes de courant à espacement variable (Jobard et Lefer, 1997, avec une densité locale).
 
     Une ligne part d'une graine et est intégrée dans les deux sens (RK4, pas d'abscisse curviligne
     constant) ; elle s'arrête au bord de l'image, contre une lettre, là où l'air est presque arrêté,
-    ou dès qu'elle passe à moins de dtest d'une autre ligne (ou d'elle-même, dans un tourbillon).
-    Graines : d'abord le long du bord d'entrée, puis de part et d'autre de chaque ligne acceptée,
-    à dsep. Les lignes couvrent ainsi tout l'écoulement, sillage compris, avec une densité régulière.
-    """
+    ou dès qu'elle passe à moins de la moitié de l'espacement local d'une autre ligne (ou d'elle-même,
+    dans un tourbillon). Graines : une couronne le long des lettres (les lignes épousent le contour),
+    le bord d'entrée, puis de part et d'autre de chaque ligne acceptée, à l'espacement local."""
 
-    def __init__(self, field: Field, dsep: float, h: float = 0.5, min_len: float = 40.0):
-        self.f, self.dsep, self.dtest, self.h, self.min_len = field, dsep, 0.5 * dsep, h, min_len
+    def __init__(self, field: Field, dens: np.ndarray, h: float = 0.35, min_len: float = 24.0):
+        self.f, self.D, self.h, self.min_len = field, dens, h, min_len
+        self.cell = float(dens.min())
         self.grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
         self.lines: list[tuple[np.ndarray, np.ndarray]] = []
 
+    def d_at(self, x, y) -> float:
+        i = min(max(int(y + PAD_Y), 0), self.D.shape[0] - 1)
+        j = min(max(int(x + PAD_L), 0), self.D.shape[1] - 1)
+        return self.D.item(i, j)
+
     def _key(self, x, y):
-        return int(math.floor(x / self.dsep)), int(math.floor(y / self.dsep))
+        return int(math.floor(x / self.cell)), int(math.floor(y / self.cell))
 
     def _near(self, x, y, d, grid) -> bool:
         gx, gy = self._key(x, y)
-        d2 = d * d
-        for i in (gx - 1, gx, gx + 1):
-            for j in (gy - 1, gy, gy + 1):
-                for px, py, *_ in grid.get((i, j), ()):
+        r, d2, g = int(d / self.cell) + 1, d * d, grid.get
+        for i in range(gx - r, gx + r + 1):
+            for j in range(gy - r, gy + r + 1):
+                for px, py in g((i, j), ()):
                     if (px - x) ** 2 + (py - y) ** 2 < d2:
                         return True
         return False
@@ -260,12 +321,15 @@ class EvenLines:
             s += h
             if not (-2 <= x <= W + 2 and -2 <= y <= H + 2) or self.f.blocked(x, y):
                 break
-            if self._near(x, y, self.dtest, self.grid):
+            dt = 0.5 * self.d_at(x, y)
+            if self._near(x, y, dt, self.grid):
                 break
-            # boucle sur elle-même : points de la ligne vieux de plus de 3 dsep
+            # boucle sur elle-même : points de la ligne vieux de plus de 3 espacements
             gx, gy = self._key(x, y)
-            if any((px - x) ** 2 + (py - y) ** 2 < self.dtest ** 2 and abs(ps - sign * s) > 3 * self.dsep
-                   for i in (gx - 1, gx, gx + 1) for j in (gy - 1, gy, gy + 1)
+            lim = 3 * 2 * dt
+            r = int(dt / self.cell) + 1
+            if any((px - x) ** 2 + (py - y) ** 2 < dt * dt and abs(ps - sign * s) > lim
+                   for i in range(gx - r, gx + r + 1) for j in range(gy - r, gy + r + 1)
                    for px, py, ps in own.get((i, j), ())):
                 break
             pts.append((x, y))
@@ -273,7 +337,7 @@ class EvenLines:
         return pts
 
     def trace(self, x, y) -> bool:
-        if not (0 <= x <= W and 0 <= y <= H) or self.f.blocked(x, y) or self._near(x, y, 0.9 * self.dsep, self.grid):
+        if not (0 <= x <= W and 0 <= y <= H) or self.f.blocked(x, y) or self._near(x, y, 0.9 * self.d_at(x, y), self.grid):
             return False
         own = {self._key(x, y): [(x, y, 0.0)]}
         back = self._half(x, y, -1, own)
@@ -287,18 +351,42 @@ class EvenLines:
         self.lines.append((p, spd))
         return True
 
-    def run(self) -> list[tuple[np.ndarray, np.ndarray]]:
-        queue = [(1.0, float(y)) for y in np.arange(self.dsep / 2, H, self.dsep)]
+    def ring_seeds(self, solid: np.ndarray) -> list[tuple[float, float]]:
+        """Graines à ~0,5 unité du solide (donc à ~1,7 unité des lettres), clairsemées à l'espacement local."""
+        dw = edt_units(solid)
+        ys, xs = np.nonzero((dw > 0.5) & (dw <= 0.5 + 1.5 / CELL))
+        order = np.lexsort((ys, xs))                   # de gauche à droite : déterministe
+        taken: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        out = []
+        for k in order:
+            x, y = (xs[k] + 0.5) / CELL - PAD_L, (ys[k] + 0.5) / CELL - PAD_Y
+            if not (0 <= x <= W and 0 <= y <= H):
+                continue
+            if self._near(x, y, 0.85 * self.d_at(x, y), taken):
+                continue
+            taken.setdefault(self._key(x, y), []).append((x, y))
+            out.append((x, y))
+        return out
+
+    def run(self, solid: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+        queue = self.ring_seeds(solid)
+        y = self.d_at(1.0, 0.0) / 2
+        while y < H:                                    # puis le bord d'entrée
+            queue.append((1.0, y))
+            y += self.d_at(1.0, y)
         k = 0
         while k < len(queue):
             if self.trace(*queue[k]):
                 p = self.lines[-1][0]
-                for a in range(0, len(p) - 1, max(1, int(self.dsep / self.h))):
+                a = 0
+                while a < len(p) - 1:
+                    d = self.d_at(*p[a])
                     t = p[a + 1] - p[a]
                     n = np.array([-t[1], t[0]]) / (math.hypot(*t) or 1)
                     for sgn in (1, -1):
-                        c = p[a] + sgn * self.dsep * n
+                        c = p[a] + sgn * d * n
                         queue.append((float(c[0]), float(c[1])))
+                    a += max(1, int(d / self.h))
             k += 1
         return self.lines
 
@@ -347,30 +435,55 @@ def level(s: float, q: np.ndarray) -> float:
     return 1.0
 
 
-def stops_for(pts: np.ndarray, spd: np.ndarray, q: np.ndarray, tol: float = 20.0):
-    """Arrêts d'un dégradé horizontal (x de 0 à W) qui suit la couleur le long de la ligne.
+# Dégradés : les lignes vont de gauche à droite, la couleur est une fonction de x (tranches de 4 unités).
+# Deux lignes dont les niveaux de vitesse diffèrent de moins de `tol` sur toute leur étendue partagent
+# le même dégradé (écart de 0,07 de niveau, soit un demi-palier de l'échelle : à peine visible sur un trait de 1 px).
+XS = np.arange(0, W + 4, 4.0)
 
-    Les lignes vont de gauche à droite : la couleur est une fonction de x (moyenne par tranche de
-    4 unités), puis on ne garde que les arrêts nécessaires (écart de couleur < tol, sur 255)."""
-    xs = np.arange(0, W + 4, 4.0)
-    idx = np.clip(np.searchsorted(xs, pts[:, 0]), 0, len(xs) - 1)
-    lv = np.full(len(xs), np.nan)
+
+def profile(pts: np.ndarray, spd: np.ndarray, q: np.ndarray):
+    """Niveau de vitesse (0 à 1) par tranche de x, prolongé hors de la ligne ; et bornes (indices de tranche)."""
+    idx = np.clip(np.searchsorted(XS, pts[:, 0]), 0, len(XS) - 1)
+    lv = np.full(len(XS), np.nan)
     for k in np.unique(idx):
         lv[k] = level(float(spd[idx == k].mean()), q)
     ok = ~np.isnan(lv)
-    lv = np.interp(np.arange(len(xs)), np.nonzero(ok)[0], lv[ok])
+    return np.interp(np.arange(len(XS)), np.nonzero(ok)[0], lv[ok]), (int(idx.min()), int(idx.max()))
+
+
+def pool(profiles, tol: float):
+    """Affecte chaque ligne au dégradé le plus proche (écart max < tol sur son étendue), sinon en crée un."""
+    order = sorted(range(len(profiles)), key=lambda i: -(profiles[i][1][1] - profiles[i][1][0]))
+    leaders: list[np.ndarray] = []
+    assign = [0] * len(profiles)
+    for i in order:
+        lv, (a, b) = profiles[i]
+        best, err = -1, tol
+        for k, ref in enumerate(leaders):
+            e = float(np.abs(ref[a:b + 1] - lv[a:b + 1]).max())
+            if e < err:
+                best, err = k, e
+        if best < 0:
+            leaders.append(lv)
+            best = len(leaders) - 1
+        assign[i] = best
+    return leaders, assign
+
+
+def stops_for(lv: np.ndarray, tol: float = 26.0):
+    """Arrêts d'un dégradé horizontal : on ne garde que les arrêts nécessaires (écart de couleur < tol, sur 255)."""
     cols = np.stack([ramp(v) for v in lv])
     keep = [0]
-    while keep[-1] < len(xs) - 1:
+    while keep[-1] < len(XS) - 1:
         i, j = keep[-1], keep[-1] + 1
-        while j + 1 < len(xs):           # étend tant que l'interpolation linéaire reste fidèle
+        while j + 1 < len(XS):           # étend tant que l'interpolation linéaire reste fidèle
             t = (np.arange(i, j + 2) - i) / (j + 1 - i)
             approx = cols[i] + t[:, None] * (cols[j + 1] - cols[i])
             if np.abs(approx - cols[i:j + 2]).max() > tol:
                 break
             j += 1
         keep.append(j)
-    return [(xs[k] / W, "#%02x%02x%02x" % tuple(int(round(c)) for c in cols[k])) for k in keep]
+    return [(XS[k] / W, "#%02x%02x%02x" % tuple(int(round(c)) for c in cols[k])) for k in keep]
 
 
 # --------------------------------------------------------------------------- SVG
@@ -388,6 +501,12 @@ def num(v: float) -> str:
     return t if t not in ("", "-") else "0"
 
 
+def off(o: float) -> str:
+    """Décalage d'un arrêt de dégradé, au millième, sans zéros inutiles (« .125 », « 0 », « 1 »)."""
+    t = f"{o:.3f}".rstrip("0").rstrip(".")
+    return t[1:] if t.startswith("0.") else (t or "0")
+
+
 def rel_path(p: np.ndarray) -> str:
     """Tracé relatif compact (« M x y l dx dy… »), coordonnées arrondies au dixième."""
     q = np.round(p * 10).astype(int)
@@ -403,13 +522,14 @@ def rel_path(p: np.ndarray) -> str:
     return out
 
 
-def build_svg(name_d, sub_d, lines, alt) -> str:
-    """lines : (tracé, arrêts du dégradé, phase dans [0, 1), durée d'un motif en s)."""
-    grads, paths, groups = [], [], []
-    for i, (d, stops, phase, dur) in enumerate(lines):
-        st = "".join(f'<stop offset="{o:.3f}" stop-color="{c}"/>' for o, c in stops)
-        grads.append(f'<linearGradient id="g{i}" gradientUnits="userSpaceOnUse" x2="{W}">{st}</linearGradient>')
-        paths.append(f'<path id="l{i}" d="{d}" stroke="url(#g{i})"/>')
+def build_svg(name_d, sub_d, lines, grads, alt) -> str:
+    """lines : (tracé, indice du dégradé, phase dans [0, 1), durée d'un motif en s) ; grads : listes d'arrêts."""
+    gdefs, paths, groups = [], [], []
+    for k, stops in enumerate(grads):
+        st = "".join(f'<stop offset="{off(o)}" stop-color="{c}"/>' for o, c in stops)
+        gdefs.append(f'<linearGradient id="g{k}" gradientUnits="userSpaceOnUse" x2="{W}">{st}</linearGradient>')
+    for i, (d, k, phase, dur) in enumerate(lines):
+        paths.append(f'<path id="l{i}" d="{d}" stroke="url(#g{k})"/>')
         groups.append(f'<g style="stroke-dashoffset:{phase * PER:.0f};--d:{-phase * dur:.2f}s;--t:{dur:.2f}s">'
                       f'<use href="#l{i}" class="b"/><use href="#l{i}" class="t"/>'
                       f'<use href="#l{i}" class="m"/><use href="#l{i}" class="h"/></g>')
@@ -436,77 +556,120 @@ def build_svg(name_d, sub_d, lines, alt) -> str:
         f'<linearGradient id="fg" x2="0" y2="1"><stop offset="{1 - FADE / H:.3f}" stop-color="#fff"/>'
         f'<stop offset="1" stop-color="#fff" stop-opacity="{FADE_TO}"/></linearGradient>'
         f'<mask id="fm"><rect width="{W}" height="{H}" fill="url(#fg)"/></mask>'
-        + "".join(grads) + "".join(paths) +
+        + "".join(gdefs) + "".join(paths) +
         "</defs>"
         f'<rect width="{W}" height="{H}" fill="url(#bg)"/>'
         + '<g mask="url(#fm)">' + "".join(groups) + "</g>" +
         # liseré de la couleur du fond sous les lettres (paint-order) : le texte se détache des lignes
         f'<g stroke="{HALO}" stroke-linejoin="round" paint-order="stroke">'
-        f'<path d="{name_d}" fill="{INK}" stroke-width="5"/>'
-        f'<path d="{sub_d}" fill="{SUB_INK}" stroke-width="4"/></g>'
+        f'<path d="{name_d}" fill="{INK}" stroke-width="{HALO_NAME:g}"/>'
+        f'<path d="{sub_d}" fill="{SUB_INK}" stroke-width="{HALO_SUB:g}"/></g>'
         "</svg>"
     )
+
+
+def compose(lines_raw, name_d, sub_d, tol: float, eps: float, alt_fmt: str):
+    """Lignes brutes → SVG : simplification, couleurs, dégradés mutualisés. Retourne (svg, nb de dégradés)."""
+    rng = np.random.default_rng(1952)
+    shaped, profs = [], []
+    for p, sp in lines_raw:
+        k = rdp(p, eps)
+        shaped.append((rel_path(p[k]), PER / (PACE * max(float(sp.mean()), 0.08)), float(rng.random())))
+        profs.append(profile(p, sp, Q_KNOTS))
+    leaders, assign = pool(profs, tol)
+    grads = [stops_for(lv) for lv in leaders]
+    lines = [(d, assign[i], ph, dur) for i, (d, dur, ph) in enumerate(shaped)]
+    return build_svg(name_d, sub_d, lines, grads, alt_fmt.format(n=len(lines))), len(grads)
 
 
 # --------------------------------------------------------------------------- principal
 
 def main() -> None:
+    global CELL
     ap = argparse.ArgumentParser()
-    ap.add_argument("--steps", type=int, default=STEPS)
-    ap.add_argument("--dsep", type=float, default=DSEP)
+    ap.add_argument("--cell", type=int, default=int(CELL), help="mailles par unité du viewBox")
+    ap.add_argument("--traversals", type=float, default=TRAVERSALS)
+    ap.add_argument("--steps", type=int, default=0, help="nombre de pas (0 : déduit de --traversals)")
+    ap.add_argument("--dens", type=float, default=1.0, help="facteur d'espacement des lignes (départ de l'ajustement)")
+    ap.add_argument("--tol", type=float, default=0.07, help="écart de niveau toléré entre lignes partageant un dégradé")
+    ap.add_argument("--eps", type=float, default=0.16, help="simplification des tracés (unités)")
+    ap.add_argument("--limit", type=int, default=LIMIT, help="poids maximal du SVG (octets)")
+    ap.add_argument("--fit", type=int, default=12, help="essais d'ajustement de l'espacement au poids maximal")
     ap.add_argument("--out", type=Path, default=ASSETS / "banner.svg")
-    ap.add_argument("--field", type=Path, help="champ déjà calculé (.npz), pour les essais de rendu")
+    ap.add_argument("--info", type=Path, default=ROOT / "data" / "banner.json")
+    ap.add_argument("--field", type=Path, help="champ (.npz) : relu s'il existe, sinon écrit après le calcul")
+    ap.add_argument("--solve-only", action="store_true", help="calcule le champ et s'arrête (mesure de vitesse)")
     args = ap.parse_args()
+    CELL = float(args.cell)
 
     name_d, name_polys, name_w = shape_text(NAME, NAME_FONT, NAME_SIZE, X0, NAME_BASE, NAME_TRACK)
     sub_d, sub_polys, sub_w = shape_text(SUB, SUB_FONT, SUB_SIZE, X0 + 2, SUB_BASE)
     nx, ny = int((W + PAD_L + PAD_R) * CELL), int((H + 2 * PAD_Y) * CELL)
-
-    # Lettres pleines (trous des o, e… bouchés : de l'air enfermé ne compte pas), puis une marge.
-    # Le sous-titre est un obstacle aussi, épaissi davantage : les lignes passent autour, pas au travers.
-    name_m = ndimage.binary_fill_holes(rasterize(name_polys, nx, ny))
-    sub_m = ndimage.binary_fill_holes(rasterize(sub_polys, nx, ny))
-    disk = lambda r: (np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) <= r)
-    wall = ndimage.binary_dilation(name_m, disk(int(MARGIN * CELL)))
-    wall |= ndimage.binary_closing(ndimage.binary_dilation(sub_m, disk(int(2 * CELL))), disk(int(4 * CELL)))
-    solid = wall.copy()
+    t0 = time.perf_counter()
+    solid, d_name, d_sub = build_masks(name_polys, sub_polys, nx, ny)
+    print(f"masques : {nx} × {ny} mailles, {time.perf_counter() - t0:.0f} s", flush=True)
     cap = NAME_SIZE * 0.698          # hauteur des capitales de Plex Sans (698/1000)
+    steps = args.steps or int(args.traversals * nx / U0)
 
     if args.field and args.field.exists():
         z = np.load(args.field)
         ux, uy, tau, secs = z["ux"], z["uy"], float(z["tau"]), float(z["secs"])
+        steps = int(z["steps"]) if "steps" in z else steps
+        print(f"champ relu : {args.field.name}", flush=True)
     else:
-        print(f"Calcul : {nx} × {ny} mailles, {args.steps} pas, Re {RE}")
-        ux, uy, tau, secs = solve(solid, cap, args.steps)
+        print(f"Calcul : {nx} × {ny} mailles ({nx * ny / 1e6:.2f} M), {steps} pas, Re {RE}, U0 {U0}", flush=True)
+        ux, uy, tau, secs = solve(solid, cap, steps)
+        print(f"calcul : {secs:.0f} s, {nx * ny * steps / secs / 1e6:.0f} millions de mailles par seconde, τ = {tau:.3f}", flush=True)
         if args.field:
-            np.savez_compressed(args.field, ux=ux, uy=uy, tau=tau, secs=secs)
+            np.savez_compressed(args.field, ux=ux.astype(np.float32), uy=uy.astype(np.float32), tau=tau, secs=secs, steps=steps)
+    if args.solve_only:
+        return
 
-    lines_raw = EvenLines(Field(ux, uy, solid), args.dsep).run()
-    q = np.quantile(np.concatenate([sp for _, sp in lines_raw]), P_KNOTS)
+    keep = solid | (d_sub <= SUB_KEEP)    # où les lignes n'entrent pas (le calcul, lui, a utilisé `solid`)
+    field = Field(ux, uy, keep)
+    wk = disturbance(field)
+    alt_fmt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé "
+               f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "
+               "(air rapide), épousent le contour des lettres, tourbillonnent dans leurs creux et s'étirent en sillage.")
 
-    rng = np.random.default_rng(1952)
-    lines = []
-    for p, sp in lines_raw:
-        k = rdp(p, 0.3)
-        dur = PER / (PACE * max(float(sp.mean()), 0.08))
-        lines.append((rel_path(p[k]), stops_for(p, sp, q), float(rng.random()), dur))
-
-    alt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé (Boltzmann sur réseau, "
-           f"Reynolds {RE}) : {len(lines)} lignes de courant, colorées du bleu (air lent) au rouge "
-           "(air rapide), contournent les lettres et se troublent dans leur sillage.")
-    svg = build_svg(name_d, sub_d, lines, alt)
+    # L'espacement des lignes est ajusté pour que le SVG tienne sous la limite (plus de lignes = plus de poids) :
+    # recherche par encadrement, le poids décroît avec l'espacement.
+    best, scale, too_big, fits = None, args.dens, None, None
+    for it in range(args.fit):
+        t1 = time.perf_counter()
+        raw = EvenLines(field, density_map(wk, d_name, d_sub, scale, X0 + 2 + sub_w)).run(keep)
+        svg, ng = compose(raw, name_d, sub_d, args.tol, args.eps, alt_fmt)
+        size = len(svg.encode())
+        print(f"essai {it + 1} : espacement ×{scale:.2f}, {len(raw)} lignes, {ng} dégradés, {size / 1000:.1f} Ko, "
+              f"{time.perf_counter() - t1:.0f} s", flush=True)
+        if size <= args.limit:
+            fits = scale
+            if best is None or size > best[0]:
+                best = (size, svg, len(raw), ng, scale)
+        else:
+            too_big = scale
+        if args.limit * 0.95 <= size <= args.limit:
+            break
+        if too_big is not None and fits is not None:
+            scale = math.sqrt(too_big * fits)
+        else:
+            scale *= max(0.5, min(2.0, (size / (0.97 * args.limit)) ** 1.5))
+    if best is None:
+        raise SystemExit(f"impossible de tenir sous {args.limit} octets en {args.fit} essais")
+    size, svg, n_lines, n_grads, scale = best
     args.out.write_text(svg, encoding="utf-8")
 
+    alt = alt_fmt.format(n=n_lines)
     info = {
         "date": datetime.now(TZ).date().isoformat(),
-        "grid": [nx, ny], "cells_per_unit": CELL, "steps": args.steps, "u0": U0, "re": RE,
+        "grid": [nx, ny], "cells_per_unit": CELL, "steps": steps, "u0": U0, "re": RE,
         "re_length": "hauteur des capitales", "tau": round(tau, 4), "seconds": round(secs, 1),
-        "lines": len(lines), "speed_knots_over_u0": [round(float(v), 3) for v in q],
-        "svg_bytes": len(svg.encode()), "alt": alt,
+        "lines": n_lines, "gradients": n_grads, "line_spacing_factor": round(scale, 3),
+        "speed_knots_over_u0": [float(v) for v in Q_KNOTS],
+        "svg_bytes": size, "alt": alt,
     }
-    (ROOT / "data" / "banner.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"{args.out.name} : {len(svg.encode()) / 1024:.1f} Ko, {len(lines)} lignes, "
-          f"calcul {secs:.0f} s, τ = {tau:.3f}")
+    args.info.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{args.out.name} : {size / 1000:.1f} Ko, {n_lines} lignes, {n_grads} dégradés, calcul {secs:.0f} s, τ = {tau:.3f}")
 
 
 if __name__ == "__main__":
