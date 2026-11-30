@@ -491,8 +491,7 @@ def main() -> None:
         dur = PER / (PACE * max(float(sp.mean()), 0.08))
         lines.append((rel_path(p[k]), stops_for(p, sp, q), float(rng.random()), dur))
 
-    alt = ("Wilson Sevou, étudiant ingénieur à l'ESTIA : simulation numérique, mécanique des fluides, "
-           "thermique. Le nom est un obstacle dans un écoulement d'air calculé (Boltzmann sur réseau, "
+    alt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé (Boltzmann sur réseau, "
            f"Reynolds {RE}) : {len(lines)} lignes de courant, colorées du bleu (air lent) au rouge "
            "(air rapide), contournent les lettres et se troublent dans leur sillage.")
     svg = build_svg(name_d, sub_d, lines, alt)
