@@ -147,9 +147,9 @@ LIMIT = 150_000                  # poids maximal du SVG (octets)
 
 # Espacement des lignes de courant (unités) : serré contre les lettres, plus lâche avec la distance,
 # resserré dans le sillage du nom, lâche autour du sous-titre (lisibilité).
-DS_NEAR, DS_SLOPE, DS_FAR = 2.4, 0.16, 6.0   # contre les lettres (fixe), pente, et loin (ces deux-là sont mis à l'échelle)
-DS_SUB, DS_SUB_SLOPE = 3.6, 0.2
-DS_WAKE = 3.2                    # dans le sillage du nom (fixe)
+DS_NEAR, DS_SLOPE, DS_FAR = 2.0, 0.16, 7.0   # contre les lettres, pente, et loin (tout est multiplié par l'échelle d'ajustement)
+DS_SUB, DS_SUB_SLOPE = 3.0, 0.2
+DS_WAKE = 2.8                    # dans le sillage du nom
 Q_KNOTS = np.array([0.063, 0.298, 1.151, 1.475, 1.631, 1.766])   # nœuds de vitesse (en U0) de la première bannière : palette identique
 HALO_NAME, HALO_SUB = 3.0, 2.4   # liseré de la couleur du fond sous les lettres (unités de trait)
 
@@ -245,16 +245,15 @@ def density_map(wk: np.ndarray, d_name: np.ndarray, d_sub: np.ndarray, scale: fl
     """Espacement local des lignes (unités), sur une grille d'une maille par unité du viewBox.
 
     Serré contre les lettres et dans le sillage du nom ; plus lâche avec la distance et autour du
-    sous-titre (lisibilité). `scale` n'agit que sur ce qui est loin des lettres : c'est ce qui sert à
-    tenir le poids maximal du SVG, sans relâcher les lignes qui épousent le contour."""
+    sous-titre (lisibilité). `scale` multiplie le tout : c'est ce qui sert à tenir le poids maximal du SVG
+    (les lignes naissent près des lettres et traversent l'image : le poids suit leur nombre)."""
     s = int(CELL)
     sub = lambda a: a[s // 2::s, s // 2::s]
-    far = DS_FAR * scale
-    ds = np.minimum(far, DS_NEAR + DS_SLOPE * scale * sub(d_name))
-    ds = np.minimum(ds, DS_SUB + DS_SUB_SLOPE * scale * sub(d_sub))
-    wake = far - (far - min(DS_WAKE, far)) * wk
-    wake = np.where(sub(d_sub) < 14, far, wake)
-    return np.minimum(ds, wake)
+    ds = np.minimum(DS_FAR, DS_NEAR + DS_SLOPE * sub(d_name))
+    ds = np.minimum(ds, DS_SUB + DS_SUB_SLOPE * sub(d_sub))
+    wake = DS_FAR - (DS_FAR - DS_WAKE) * wk
+    wake = np.where(sub(d_sub) < 14, DS_FAR, wake)
+    return scale * np.minimum(ds, wake)
 
 
 class EvenLines:
@@ -626,15 +625,15 @@ def main() -> None:
                f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "
                "(air rapide), épousent le contour des lettres, tourbillonnent dans leurs creux et s'étirent en sillage.")
 
-    # L'espacement lointain des lignes est ajusté pour que le SVG tienne sous la limite (plus de lignes =
-    # plus de poids) : recherche par encadrement, le poids décroît avec l'espacement.
+    # L'espacement des lignes est ajusté pour que le SVG tienne sous la limite (plus de lignes = plus de poids) :
+    # recherche par encadrement, le poids décroît avec l'espacement.
     best, scale, too_big, fits = None, args.dens, None, None
     for it in range(args.fit):
         t1 = time.perf_counter()
         raw = EvenLines(field, density_map(wk, d_name, d_sub, scale)).run(solid)
         svg, ng = compose(raw, name_d, sub_d, args.tol, args.eps, alt_fmt)
         size = len(svg.encode())
-        print(f"essai {it + 1} : espacement lointain ×{scale:.2f}, {len(raw)} lignes, {ng} dégradés, {size / 1000:.1f} Ko, "
+        print(f"essai {it + 1} : espacement ×{scale:.2f}, {len(raw)} lignes, {ng} dégradés, {size / 1000:.1f} Ko, "
               f"{time.perf_counter() - t1:.0f} s", flush=True)
         if size <= args.limit:
             fits = scale
