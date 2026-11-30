@@ -140,8 +140,9 @@ PAD_L, PAD_R, PAD_Y = 70, 110, 50    # domaine de calcul plus grand que l'image 
 U0 = 0.10                        # vitesse amont (réseau) : Mach 0,17
 RE = 500                         # Reynolds sur la hauteur des capitales (comme la première bannière)
 INLET_RAMP = 1500                # pas de montée de la vitesse d'entrée, à 1 maille par unité (× CELL)
-TRAVERSALS = 1.8                 # durée du calcul, en traversées du domaine à U0 (la première bannière : 1,9)
-MARGIN = 1.2                     # les lignes restent à plus de 1,2 unité des lettres (unités)
+TRAVERSALS = 3.0                 # durée du calcul, en traversées du domaine à U0
+AVG_FROM = 1.4                   # moyenne temporelle à partir de 1,4 traversée (le sillage oscille déjà), jusqu'à la fin
+MARGIN = 0.35                    # obstacle du calcul : les lettres exactes, plus une maille (unités)
 SUB_GROW, SUB_CLOSE = 1.6, 4.0   # sous-titre : épaissi puis fermé en une seule bande (unités)
 LIMIT = 150_000                  # poids maximal du SVG (octets)
 
@@ -200,12 +201,14 @@ def build_masks(name_polys, sub_polys, nx: int, ny: int):
     return (d_name <= MARGIN) | closed, d_name, d_sub
 
 
-def solve(solid: np.ndarray, height: float, steps: int):
+def solve(solid: np.ndarray, height: float, steps: int, avg_from: int):
     nu = U0 * height * CELL / RE
+    mean: dict = {}
     ux, uy, tau, secs = banner_lbm.solve(
         solid, U0, nu, steps, int(INLET_RAMP * CELL),
-        report=lambda n, s: print(f"  pas {n}/{steps}  {s:.0f} s", flush=True))
-    return ux, uy, tau, secs
+        report=lambda n, s: print(f"  pas {n}/{steps}  {s:.0f} s", flush=True),
+        avg_from=avg_from, mean=mean)
+    return ux, uy, tau, secs, mean
 
 
 # --------------------------------------------------------------------------- lignes de courant
@@ -590,6 +593,8 @@ def main() -> None:
     ap.add_argument("--cell", type=int, default=int(CELL), help="mailles par unité du viewBox")
     ap.add_argument("--traversals", type=float, default=TRAVERSALS)
     ap.add_argument("--steps", type=int, default=0, help="nombre de pas (0 : déduit de --traversals)")
+    ap.add_argument("--avg-from", type=float, default=AVG_FROM, help="début de la moyenne temporelle (traversées)")
+    ap.add_argument("--instant", action="store_true", help="lignes du champ du dernier pas, pas du champ moyen")
     ap.add_argument("--dens", type=float, default=1.0, help="facteur d'espacement des lignes (départ de l'ajustement)")
     ap.add_argument("--tol", type=float, default=0.07, help="écart de niveau toléré entre lignes partageant un dégradé")
     ap.add_argument("--eps", type=float, default=0.16, help="simplification des tracés (unités)")
@@ -611,22 +616,31 @@ def main() -> None:
     cap = NAME_SIZE * 0.698          # hauteur des capitales de Plex Sans (698/1000)
     steps = args.steps or int(args.traversals * nx / U0)
 
+    avg_from = int(args.avg_from * nx / U0)
     if args.field and args.field.exists():
         z = np.load(args.field)
         ux, uy, tau, secs = z["ux"], z["uy"], float(z["tau"]), float(z["secs"])
         steps = int(z["steps"]) if "steps" in z else steps
-        print(f"champ relu : {args.field.name}", flush=True)
+        mean = {"ux": z["mx"], "uy": z["my"], "samples": int(z["samples"]), "avg_from": int(z["avg_from"])} if "mx" in z else {}
+        print(f"champ relu : {args.field.name}" + (f" (moyenne de {mean['samples']} instants)" if mean else " (instant seul)"), flush=True)
     else:
-        print(f"Calcul : {nx} × {ny} mailles ({nx * ny / 1e6:.2f} M), {steps} pas, Re {RE}, U0 {U0}", flush=True)
-        ux, uy, tau, secs = solve(solid, cap, steps)
-        print(f"calcul : {secs:.0f} s, {nx * ny * steps / secs / 1e6:.0f} millions de mailles par seconde, τ = {tau:.3f}", flush=True)
+        print(f"Calcul : {nx} × {ny} mailles ({nx * ny / 1e6:.2f} M), {steps} pas, Re {RE}, U0 {U0}, "
+              f"moyenne à partir du pas {avg_from}", flush=True)
+        ux, uy, tau, secs, mean = solve(solid, cap, steps, avg_from)
+        print(f"calcul : {secs:.0f} s, {nx * ny * steps / secs / 1e6:.0f} millions de mailles par seconde, τ = {tau:.3f}, "
+              f"{mean.get('samples', 0)} instants moyennés", flush=True)
         if args.field:
-            np.savez_compressed(args.field, ux=ux.astype(np.float32), uy=uy.astype(np.float32), tau=tau, secs=secs, steps=steps)
+            # instant et moyenne, en float32, avec de quoi refaire le rendu sans recalculer (champ_run)
+            extra = ({"mx": mean["ux"].astype(np.float32), "my": mean["uy"].astype(np.float32),
+                      "samples": mean["samples"], "avg_from": mean["avg_from"]} if mean else {})
+            np.savez_compressed(args.field, ux=ux.astype(np.float32), uy=uy.astype(np.float32), tau=tau, secs=secs,
+                                steps=steps, cell=CELL, margin=MARGIN, **extra)
     if args.solve_only:
         return
 
     keep = solid | (d_sub <= SUB_KEEP)    # où les lignes n'entrent pas (le calcul, lui, a utilisé `solid`)
-    field = Field(ux, uy, keep)
+    use_mean = bool(mean) and not args.instant
+    field = Field(mean["ux"] if use_mean else ux, mean["uy"] if use_mean else uy, keep)
     wk = disturbance(field)
     alt_fmt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé "
                f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "

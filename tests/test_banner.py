@@ -23,7 +23,11 @@ def main() -> int:
     solid = np.zeros((ny, nx), bool)
     solid[16:32, 40:52] = True
     solid[10:14, 70:90] = True
-    ux, uy, tau, _ = solve(solid, u0, nu, steps, ramp)
+    mean: dict = {}
+    ux, uy, tau, _ = solve(solid, u0, nu, steps, ramp, avg_from=steps, mean=mean)
+    # moyenne réduite au dernier pas : elle doit redonner le champ instantané
+    avg_ok = mean["samples"] == 1 and np.abs(mean["ux"] - ux).max() < 1e-6 and np.abs(mean["uy"] - uy).max() < 1e-6
+    print(f"moyenne temporelle (1 échantillon) : {'identique au dernier pas' if avg_ok else 'ÉCART'}")
 
     sim = LBM(solid, u0, nu)
     for _ in range(steps):
@@ -31,7 +35,7 @@ def main() -> int:
     _, rx, ry = sim.macro()
     rx, ry = rx.astype(float), ry.astype(float)
     rx[solid] = ry[solid] = 0
-    return 0 if _compare(ux, uy, rx, ry, tau, sim.tau) else 1
+    return 0 if _compare(ux, uy, rx, ry, tau, sim.tau) and avg_ok else 1
 
 
 def _compare(ux, uy, rx, ry, tau, tau_ref) -> bool:

@@ -135,7 +135,7 @@ jobs:
           name: banniere-champ
           path: work/champ.npz
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 90   # champ instantané et moyenné : le rendu peut être refait sans recalcul (champ_run)
 
   cfd:
     name: OpenFOAM (snappyHexMesh, simpleFoam)
