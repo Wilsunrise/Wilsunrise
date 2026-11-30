@@ -147,9 +147,9 @@ LIMIT = 150_000                  # poids maximal du SVG (octets)
 
 # Espacement des lignes de courant (unités) : serré contre les lettres, plus lâche avec la distance,
 # resserré dans le sillage du nom, lâche autour du sous-titre (lisibilité).
-DS_NEAR, DS_SLOPE, DS_FAR = 2.2, 0.16, 6.0
+DS_NEAR, DS_SLOPE, DS_FAR = 2.4, 0.16, 6.0   # contre les lettres (fixe), pente, et loin (ces deux-là sont mis à l'échelle)
 DS_SUB, DS_SUB_SLOPE = 3.6, 0.2
-DS_WAKE = 3.2
+DS_WAKE = 3.2                    # dans le sillage du nom (fixe)
 Q_KNOTS = np.array([0.063, 0.298, 1.151, 1.475, 1.631, 1.766])   # nœuds de vitesse (en U0) de la première bannière : palette identique
 HALO_NAME, HALO_SUB = 3.0, 2.4   # liseré de la couleur du fond sous les lettres (unités de trait)
 
@@ -232,20 +232,28 @@ class Field:
         return bool(self.solid.item(int(cy), int(cx)))
 
 
-def density_map(field: Field, d_name: np.ndarray, d_sub: np.ndarray) -> np.ndarray:
-    """Espacement local des lignes (unités), sur une grille d'une maille par unité du viewBox."""
+def disturbance(field: Field) -> np.ndarray:
+    """Perturbation de l'écoulement (0 : uniforme, 1 : très perturbé), sur une grille d'une maille par unité."""
     s = int(CELL)
-    sub = lambda a: a[s // 2::s, s // 2::s]
-    ny, nx = sub(d_name).shape
-    ds = np.minimum(DS_FAR, DS_NEAR + DS_SLOPE * sub(d_name))
-    ds = np.minimum(ds, DS_SUB + DS_SUB_SLOPE * sub(d_sub))
-    # sillage : écart de la vitesse à l'écoulement uniforme, lissé ; on resserre là où l'écoulement est perturbé,
-    # sauf autour du sous-titre (lisibilité)
+    ny, nx = field.ux.shape[0] // s, field.ux.shape[1] // s
     dev = np.hypot(field.ux - 1.0, field.uy)
     dev = ndimage.gaussian_filter(dev[:ny * s, :nx * s].reshape(ny, s, nx, s).mean((1, 3)), 2.0)
-    wk = np.clip((dev - 0.06) / 0.3, 0, 1)
-    wake = DS_FAR - (DS_FAR - DS_WAKE) * wk
-    wake = np.where(sub(d_sub) < 14, DS_FAR, wake)
+    return np.clip((dev - 0.06) / 0.3, 0, 1)
+
+
+def density_map(wk: np.ndarray, d_name: np.ndarray, d_sub: np.ndarray, scale: float) -> np.ndarray:
+    """Espacement local des lignes (unités), sur une grille d'une maille par unité du viewBox.
+
+    Serré contre les lettres et dans le sillage du nom ; plus lâche avec la distance et autour du
+    sous-titre (lisibilité). `scale` n'agit que sur ce qui est loin des lettres : c'est ce qui sert à
+    tenir le poids maximal du SVG, sans relâcher les lignes qui épousent le contour."""
+    s = int(CELL)
+    sub = lambda a: a[s // 2::s, s // 2::s]
+    far = DS_FAR * scale
+    ds = np.minimum(far, DS_NEAR + DS_SLOPE * scale * sub(d_name))
+    ds = np.minimum(ds, DS_SUB + DS_SUB_SLOPE * scale * sub(d_sub))
+    wake = far - (far - min(DS_WAKE, far)) * wk
+    wake = np.where(sub(d_sub) < 14, far, wake)
     return np.minimum(ds, wake)
 
 
@@ -424,7 +432,7 @@ def level(s: float, q: np.ndarray) -> float:
 
 # Dégradés : les lignes vont de gauche à droite, la couleur est une fonction de x (tranches de 4 unités).
 # Deux lignes dont les niveaux de vitesse diffèrent de moins de `tol` sur toute leur étendue partagent
-# le même dégradé (écart de 0,05 de niveau = un vingtième de l'échelle : invisible).
+# le même dégradé (écart de 0,07 de niveau, soit un demi-palier de l'échelle : à peine visible sur un trait de 1 px).
 XS = np.arange(0, W + 4, 4.0)
 
 
@@ -457,7 +465,7 @@ def pool(profiles, tol: float):
     return leaders, assign
 
 
-def stops_for(lv: np.ndarray, tol: float = 20.0):
+def stops_for(lv: np.ndarray, tol: float = 26.0):
     """Arrêts d'un dégradé horizontal : on ne garde que les arrêts nécessaires (écart de couleur < tol, sur 255)."""
     cols = np.stack([ramp(v) for v in lv])
     keep = [0]
@@ -578,8 +586,8 @@ def main() -> None:
     ap.add_argument("--traversals", type=float, default=TRAVERSALS)
     ap.add_argument("--steps", type=int, default=0, help="nombre de pas (0 : déduit de --traversals)")
     ap.add_argument("--dens", type=float, default=1.0, help="facteur d'espacement des lignes (départ de l'ajustement)")
-    ap.add_argument("--tol", type=float, default=0.05, help="écart de niveau toléré entre lignes partageant un dégradé")
-    ap.add_argument("--eps", type=float, default=0.22, help="simplification des tracés (unités)")
+    ap.add_argument("--tol", type=float, default=0.07, help="écart de niveau toléré entre lignes partageant un dégradé")
+    ap.add_argument("--eps", type=float, default=0.16, help="simplification des tracés (unités)")
     ap.add_argument("--limit", type=int, default=LIMIT, help="poids maximal du SVG (octets)")
     ap.add_argument("--fit", type=int, default=12, help="essais d'ajustement de l'espacement au poids maximal")
     ap.add_argument("--out", type=Path, default=ASSETS / "banner.svg")
@@ -613,25 +621,33 @@ def main() -> None:
         return
 
     field = Field(ux, uy, solid)
-    base = density_map(field, d_name, d_sub)
+    wk = disturbance(field)
     alt_fmt = ("Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé "
                f"(Boltzmann sur réseau, Reynolds {RE}, {int(CELL)} mailles par unité) : {{n}} lignes de courant, colorées du bleu (air lent) au rouge "
                "(air rapide), épousent le contour des lettres, tourbillonnent dans leurs creux et s'étirent en sillage.")
 
-    # L'espacement des lignes est ajusté pour que le SVG tienne sous la limite : plus de lignes = plus de poids.
-    best, scale = None, args.dens
+    # L'espacement lointain des lignes est ajusté pour que le SVG tienne sous la limite (plus de lignes =
+    # plus de poids) : recherche par encadrement, le poids décroît avec l'espacement.
+    best, scale, too_big, fits = None, args.dens, None, None
     for it in range(args.fit):
         t1 = time.perf_counter()
-        raw = EvenLines(field, base * scale).run(solid)
+        raw = EvenLines(field, density_map(wk, d_name, d_sub, scale)).run(solid)
         svg, ng = compose(raw, name_d, sub_d, args.tol, args.eps, alt_fmt)
         size = len(svg.encode())
-        print(f"essai {it + 1} : espacement ×{scale:.2f}, {len(raw)} lignes, {ng} dégradés, {size / 1000:.1f} Ko, "
+        print(f"essai {it + 1} : espacement lointain ×{scale:.2f}, {len(raw)} lignes, {ng} dégradés, {size / 1000:.1f} Ko, "
               f"{time.perf_counter() - t1:.0f} s", flush=True)
-        if size <= args.limit and (best is None or size > best[0]):
-            best = (size, svg, len(raw), ng, scale)
-        if args.limit * 0.93 <= size <= args.limit:
+        if size <= args.limit:
+            fits = scale
+            if best is None or size > best[0]:
+                best = (size, svg, len(raw), ng, scale)
+        else:
+            too_big = scale
+        if args.limit * 0.95 <= size <= args.limit:
             break
-        scale *= max(0.6, min(1.6, (size / (0.965 * args.limit)) ** 1.3))   # mesuré : poids ∝ espacement^-0,76
+        if too_big is not None and fits is not None:
+            scale = math.sqrt(too_big * fits)
+        else:
+            scale *= max(0.5, min(2.0, (size / (0.97 * args.limit)) ** 1.5))
     if best is None:
         raise SystemExit(f"impossible de tenir sous {args.limit} octets en {args.fit} essais")
     size, svg, n_lines, n_grads, scale = best
