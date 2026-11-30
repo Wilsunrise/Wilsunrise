@@ -581,7 +581,7 @@ def main() -> None:
     ap.add_argument("--tol", type=float, default=0.05, help="écart de niveau toléré entre lignes partageant un dégradé")
     ap.add_argument("--eps", type=float, default=0.22, help="simplification des tracés (unités)")
     ap.add_argument("--limit", type=int, default=LIMIT, help="poids maximal du SVG (octets)")
-    ap.add_argument("--fit", type=int, default=5, help="essais d'ajustement de l'espacement au poids maximal")
+    ap.add_argument("--fit", type=int, default=12, help="essais d'ajustement de l'espacement au poids maximal")
     ap.add_argument("--out", type=Path, default=ASSETS / "banner.svg")
     ap.add_argument("--info", type=Path, default=ROOT / "data" / "banner.json")
     ap.add_argument("--field", type=Path, help="champ (.npz) : relu s'il existe, sinon écrit après le calcul")
@@ -631,7 +631,7 @@ def main() -> None:
             best = (size, svg, len(raw), ng, scale)
         if args.limit * 0.93 <= size <= args.limit:
             break
-        scale *= max(0.7, min(1.4, (size / (0.965 * args.limit)) ** 0.55))
+        scale *= max(0.6, min(1.6, (size / (0.965 * args.limit)) ** 1.3))   # mesuré : poids ∝ espacement^-0,76
     if best is None:
         raise SystemExit(f"impossible de tenir sous {args.limit} octets en {args.fit} essais")
     size, svg, n_lines, n_grads, scale = best

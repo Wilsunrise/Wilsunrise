@@ -130,11 +130,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.tache == 'banniere' && inputs.champ_run == '' }}
+        if: ${{ always() && inputs.tache == 'banniere' && inputs.champ_run == '' }}
         with:
           name: banniere-champ
           path: work/champ.npz
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
   cfd:
