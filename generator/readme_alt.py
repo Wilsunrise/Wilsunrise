@@ -6,7 +6,7 @@
    SVG dit autre chose, ses phrases propres sont ajoutées après « En mode sombre : ».
 2. Paramètre ?v=AAAA-MM-JJ des WebP de la branche live-assets : il change chaque jour, ce
    qui force le cache d'images de GitHub (camo) à recharger les fichiers du jour. La voiture
-   (cfd/cfd-car.webp) et l'avion (cfd/plane/plane.webp), calculés à la demande, prennent la date
+   (cfd/cfd-car-3d.webp) et l'avion (cfd/plane/plane-3d.webp), calculés à la demande, prennent la date
    de leur rendu et leur texte alternatif dans data/cfd.json et data/plane.json.
 3. Valeurs du jour dans la section « Comment c'est calculé » : texte entre des marqueurs
    <!--nom--> … <!--/nom-->.
@@ -31,7 +31,7 @@ README = ROOT / "README.md"
 LIVE_URL = "https://raw.githubusercontent.com/Wilsunrise/Wilsunrise/live-assets/"
 PIECES = {   # données → image calculée à la demande
     name: re.compile(r'(<img src="' + re.escape(LIVE_URL) + path + r')\?v=[\w-]+("[^>]*?\balt=")([^"]*)(")')
-    for name, path in (("cfd", r"cfd/cfd-car\.webp"), ("plane", r"cfd/plane/plane\.webp"))
+    for name, path in (("cfd", r"cfd/cfd-car-3d\.webp"), ("plane", r"cfd/plane/plane-3d\.webp"))
 }
 IMG = re.compile(r'(<img src="(?:assets/|' + re.escape(LIVE_URL) + r')([\w-]+)-light\.(?:svg|webp)'
                  r'(?:\?v=[\w-]+)?"[^>]*?\balt=")([^"]*)(")')

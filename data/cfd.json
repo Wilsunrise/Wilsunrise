@@ -16,5 +16,5 @@
  "webp_bytes": 4370894,
  "loop_seconds": 6,
  "fps": 15,
- "alt": "Calcul OpenFOAM de l'écoulement autour d'une voiture DrivAer à 100 km/h : lignes de courant colorées par la vitesse, du bleu (air ralenti, sillage) au rouge (air accéléré), parcourues de traînées lumineuses qui filent à la vitesse locale de l'air ; carrosserie graphite, rouge-orangé à l'avant où l'air la frappe, vue en orbite lente ; Cx calculé 0,317."
+ "alt": "Calcul OpenFOAM de l'écoulement autour d'une voiture DrivAer à 100 km/h : lignes de courant colorées par la vitesse, du bleu (air ralenti, sillage) au rouge (air accéléré), parcourues de traînées lumineuses qui filent à la vitesse locale de l'air ; carrosserie graphite, rouge-orangé à l'avant où l'air la frappe, vue en orbite lente ; Cx calculé 0,317. Un badge « ↻ 3D interactif », dans le coin bas droit, invite à ouvrir la page où l'on fait tourner le modèle."
 }

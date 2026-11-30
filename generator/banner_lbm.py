@@ -135,8 +135,25 @@ def _init(f, u_in):
                 f[i, y, x] = w * (base + cu + np.float32(0.5) * cu * cu)
 
 
-def solve(solid: np.ndarray, u0: float, nu: float, steps: int, ramp: int, report=None):
-    """Champ (ux, uy, en unités du réseau) après `steps` pas. Retourne aussi τ et la durée du calcul (s)."""
+@nb.njit(parallel=True, cache=True)
+def _accumulate(f, sx_sum, sy_sum):
+    """Ajoute la vitesse de chaque maille aux sommes de la moyenne temporelle (float64)."""
+    _, ny, nx = f.shape
+    for y in nb.prange(ny):
+        for x in range(nx):
+            rho = f[0, y, x] + f[1, y, x] + f[2, y, x] + f[3, y, x] + f[4, y, x] + f[5, y, x] + f[6, y, x] + f[7, y, x] + f[8, y, x]
+            sx_sum[y, x] += (f[1, y, x] + f[5, y, x] + f[8, y, x] - f[3, y, x] - f[6, y, x] - f[7, y, x]) / rho
+            sy_sum[y, x] += (f[2, y, x] + f[5, y, x] + f[6, y, x] - f[4, y, x] - f[7, y, x] - f[8, y, x]) / rho
+
+
+def solve(solid: np.ndarray, u0: float, nu: float, steps: int, ramp: int, report=None,
+          avg_from: int | None = None, avg_every: int = 20, mean: dict | None = None):
+    """Champ (ux, uy, en unités du réseau) après `steps` pas. Retourne aussi τ et la durée du calcul (s).
+
+    Avec `avg_from` et un dictionnaire `mean` : la vitesse est aussi moyennée dans le temps, de ce pas
+    jusqu'au dernier (un échantillon tous les `avg_every` pas) ; `mean` reçoit ux, uy et le nombre
+    d'échantillons. Le sillage oscillant devient son écoulement moyen ; les tourbillons qui restent en
+    place (creux des lettres, bulle derrière le mot) y restent."""
     ny, nx = solid.shape
     tau = 3 * nu + 0.5
     k = np.float32(1 - 1 / tau)
@@ -151,12 +168,19 @@ def solve(solid: np.ndarray, u0: float, nu: float, steps: int, ramp: int, report
     _init(w, np.float32(0))
     _step(w, w.copy(), np.zeros((8, 8), bool), k, np.float32(0))
     _bounds(w, np.zeros(0, np.int64), np.zeros(0, np.int64), np.float32(0))
+    averaging = avg_from is not None and mean is not None
+    if averaging:
+        sx_sum, sy_sum, n_avg = np.zeros((ny, nx)), np.zeros((ny, nx)), 0
+        _accumulate(w, np.zeros((8, 8)), np.zeros((8, 8)))
     t0 = time.perf_counter()
     for n in range(steps):
         u_in = np.float32(u0 * min(1.0, n / ramp))
         _step(f, g, solid, k, u_in)
         _bounds(g, sy, sx, u_in)
         f, g = g, f
+        if averaging and n + 1 >= avg_from and (n + 1 - avg_from) % avg_every == 0:
+            _accumulate(f, sx_sum, sy_sum)
+            n_avg += 1
         if report and n and n % 2000 == 0:
             report(n, time.perf_counter() - t0)
     secs = time.perf_counter() - t0
@@ -165,4 +189,8 @@ def solve(solid: np.ndarray, u0: float, nu: float, steps: int, ramp: int, report
     uy = (f[2] + f[5] + f[6] - f[4] - f[7] - f[8]) / rho
     ux, uy = ux.astype(np.float64), uy.astype(np.float64)
     ux[solid] = uy[solid] = 0
+    if averaging:
+        mx, my = sx_sum / max(n_avg, 1), sy_sum / max(n_avg, 1)
+        mx[solid] = my[solid] = 0
+        mean.update(ux=mx, uy=my, samples=n_avg, avg_from=avg_from, avg_every=avg_every)
     return ux, uy, tau, secs

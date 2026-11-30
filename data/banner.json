@@ -5,23 +5,37 @@
     1080
   ],
   "cells_per_unit": 3.0,
-  "steps": 61200,
+  "steps": 91800,
   "u0": 0.1,
   "re": 500,
   "re_length": "hauteur des capitales",
   "tau": 0.6106,
-  "seconds": 1341.1,
-  "lines": 187,
-  "gradients": 76,
-  "line_spacing_factor": 1.599,
+  "seconds": 2483.2,
+  "lines": 227,
+  "wall_segments": 76,
+  "wall_gap": 0.9,
+  "comets": 58,
+  "field": "moyenne temporelle",
+  "avg_samples": 2449,
+  "avg_from_step": 42840,
+  "gradients": 75,
+  "line_spacing_factor": 1.8,
   "speed_knots_over_u0": [
-    0.063,
-    0.298,
-    1.151,
-    1.475,
-    1.631,
-    1.766
+    0.054,
+    0.331,
+    1.196,
+    1.458,
+    1.587,
+    1.806
   ],
-  "svg_bytes": 145808,
-  "alt": "Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé (Boltzmann sur réseau, Reynolds 500, 3 mailles par unité) : 187 lignes de courant, colorées du bleu (air lent) au rouge (air rapide), épousent le contour des lettres, tourbillonnent dans leurs creux et s'étirent en sillage."
+  "level_share": [
+    0.017,
+    0.155,
+    0.401,
+    0.546,
+    0.804,
+    0.995
+  ],
+  "svg_bytes": 102867,
+  "alt": "Wilson Sevou, simulation numérique — mécanique des fluides — thermique. Le nom est un obstacle dans un écoulement d'air calculé (Boltzmann sur réseau, Reynolds 500, 3 mailles par unité) : 227 lignes de courant, colorées du bleu (air lent) au rouge (air rapide), épousent le contour des lettres, tourbillonnent dans leurs creux et s'étirent en sillage."
 }
