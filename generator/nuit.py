@@ -6,7 +6,11 @@ NACA 0012, Reynolds 600 sur la corde, en 2D. Le domaine fait 10 cordes de long e
 (90 mailles par corde) pour limiter le blocage. L'incidence suit le jour : de 0° à 15° par pas
 de 1°, puis on recommence (numéro du jour modulo 16).
 
-Efforts : échange de quantité de mouvement sur les liaisons fluide → profil, à chaque pas.
+Paroi : bounce-back interpolé de Bouzidi, Firdaouss et Lallemand (2001), avec la distance exacte q
+(fraction du lien, 0 < q ≤ 1) entre le nœud fluide et le contour du profil, le long de chaque lien :
+le profil n'est plus une marche d'escalier de mailles, sa géométrie exacte est respectée.
+Efforts : échange de quantité de mouvement adapté à cette condition, à chaque pas et pour chaque
+lien : F = Σ c_i (f*_i + f_ī), f*_i population sortante après collision, f_ī population renvoyée.
 Cz (portance) et Cx (traînée) sont rapportés à ½·ρ·U²·corde, en 2D. Moyenne :
 - écoulement stationnaire : sur toute la fenêtre de mesure ;
 - écoulement instationnaire (lâcher de tourbillons, détecté sur Cz) : sur un nombre entier de
@@ -55,14 +59,62 @@ def incidence(day: date) -> int:
 
 
 @nb.njit(cache=True)
-def _forces(g, ly, lx, lopp, lcx, lcy):
-    """Effort par pas sur le profil : 2 · c_i · f_i, f_i = population arrivée (lue en f[OPP[i]])."""
-    sx = sy = 0.0
+def _walls(g, ly, lx, li, lq, lmode, lcx, lcy, lopp):
+    """Bounce-back interpolé (Bouzidi et al. 2001) et effort sur le profil, après propagation.
+
+    Pour chaque lien (nœud fluide x_f, direction i vers la paroi, distance q), la population
+    revenante f_ī(x_f) est reconstruite avec les populations post-collision, restées dans g :
+      f*_i(x_f)      → g[i, x_f + c_i]   (poussée vers le nœud solide)
+      f*_i(x_f − c_i) → g[i, x_f]
+      f*_ī(x_f)      → g[ī, x_f − c_i]
+    q < 1/2 : f_ī = 2q f*_i(x_f) + (1 − 2q) f*_i(x_f − c_i)
+    q ≥ 1/2 : f_ī = [f*_i(x_f) + (2q − 1) f*_ī(x_f)] / (2q)
+    mode 0 : rebond simple (voisin x_f − c_i solide), mode 1 : q < 1/2, mode 2 : q ≥ 1/2.
+    Aucune lecture ne porte sur une case écrite par la boucle (cases cibles = g[ī, x_f])."""
+    fx = fy = 0.0
     for n in range(len(ly)):
-        v = 2.0 * g[lopp[n], ly[n], lx[n]]
-        sx += lcx[n] * v
-        sy += lcy[n] * v
-    return sx, sy
+        y, x, i, io = ly[n], lx[n], li[n], lopp[n]
+        cx, cy, q = lcx[n], lcy[n], lq[n]
+        a = g[i, y + cy, x + cx]
+        if lmode[n] == 1:
+            new = 2.0 * q * a + (1.0 - 2.0 * q) * g[i, y, x]
+        elif lmode[n] == 2:
+            new = (a + (2.0 * q - 1.0) * g[io, y - cy, x - cx]) / (2.0 * q)
+        else:
+            new = a
+        g[io, y, x] = new
+        v = a + new                     # quantité de mouvement cédée au profil : c_i (f*_i + f_ī)
+        fx += cx * v
+        fy += cy * v
+    return fx, fy
+
+
+def wall_links(solid: np.ndarray, poly: np.ndarray):
+    """Liaisons fluide → profil avec la distance exacte q à la paroi (contour = polygone `poly`)."""
+    A, d = poly, np.roll(poly, -1, axis=0) - poly            # arêtes A + s·d, s ∈ [0, 1]
+    out = {k: [] for k in ("y", "x", "i", "q", "mode", "cx", "cy", "opp")}
+    for i in range(1, 9):
+        cx, cy = int(lbm.CX[i]), int(lbm.CY[i])
+        toward = np.roll(solid, (-cy, -cx), axis=(0, 1))     # [y, x] = solid[y + cy, x + cx]
+        behind = np.roll(solid, (cy, cx), axis=(0, 1))       # [y, x] = solid[y − cy, x − cx]
+        yy, xx = np.nonzero(~solid & toward)
+        # intersection du segment [x_f, x_f + c_i] avec chaque arête : x_f + t·c = A + s·d
+        ap = A[None, :, :] - np.stack([xx, yy], 1)[:, None, :].astype(float)
+        den = cx * d[:, 1] - cy * d[:, 0]
+        ok = np.abs(den) > 1e-12
+        den = np.where(ok, den, 1.0)
+        t = (ap[..., 0] * d[:, 1] - ap[..., 1] * d[:, 0]) / den
+        s_ = (ap[..., 0] * cy - ap[..., 1] * cx) / den
+        valid = ok & (t > 1e-9) & (t <= 1 + 1e-9) & (s_ >= -1e-9) & (s_ <= 1 + 1e-9)
+        q = np.where(valid, t, np.inf).min(1)
+        q = np.where(np.isfinite(q), np.clip(q, 1e-3, 1.0), 0.5)
+        mode = np.where(q >= 0.5, 2, np.where(behind[yy, xx], 0, 1))
+        out["y"].append(yy); out["x"].append(xx); out["q"].append(q); out["mode"].append(mode)
+        out["i"].append(np.full(len(yy), i)); out["cx"].append(np.full(len(yy), cx))
+        out["cy"].append(np.full(len(yy), cy)); out["opp"].append(np.full(len(yy), OPP[i]))
+    arr = {k: np.concatenate(v) for k, v in out.items()}
+    return tuple(arr[k].astype(np.float64 if k == "q" else np.int64)
+                 for k in ("y", "x", "i", "q", "mode", "cx", "cy", "opp"))
 
 
 def shedding_period(s: np.ndarray) -> tuple[float, float]:
@@ -101,24 +153,17 @@ def compute(alpha: int, spin: int, measure: int) -> dict:
 
     f = np.empty((9, NY, NX), np.float32)
     g = np.empty_like(f)
-    sy, sx = (a.astype(np.int64) for a in np.nonzero(solid))
+    none = np.zeros(0, np.int64)                  # plus de rebond en escalier : _bounds ne touche pas au profil
     lbm._init(f, np.float32(0))
     g[:] = f
-
-    # liaisons fluide → profil : cellule solide dont la voisine amont (selon c_i) est fluide
-    ly, lx, lopp, lcx, lcy = [], [], [], [], []
-    for i in range(1, 9):
-        src_solid = np.roll(solid, (int(lbm.CY[i]), int(lbm.CX[i])), axis=(0, 1))
-        yy, xx = np.nonzero(solid & ~src_solid)
-        ly.append(yy); lx.append(xx)
-        lopp.append(np.full(len(yy), OPP[i])); lcx.append(np.full(len(yy), int(lbm.CX[i])))
-        lcy.append(np.full(len(yy), int(lbm.CY[i])))
-    ly, lx, lopp, lcx, lcy = (np.concatenate(a).astype(np.int64) for a in (ly, lx, lopp, lcx, lcy))
-    _forces(f, ly[:0], lx[:0], lopp[:0], lcx[:0], lcy[:0])     # compilation hors chronomètre
-    w = np.zeros((9, 8, 8), np.float32)                          # idem pour le solveur
+    links = wall_links(solid, poly)
+    empty = tuple(a[:0] for a in links)
+    print(f"liaisons fluide → profil : {len(links[0])}, q moyen {links[3].mean():.2f}, rebond simple {(links[4] == 0).sum()}")
+    w = np.zeros((9, 8, 8), np.float32)           # compilation hors chronomètre
     lbm._init(w, np.float32(0))
     lbm._step(w, w.copy(), np.zeros((8, 8), bool), k, np.float32(0))
-    lbm._bounds(w, np.zeros(0, np.int64), np.zeros(0, np.int64), np.float32(0))
+    lbm._bounds(w, none, none, np.float32(0))
+    _walls(w, *empty)
 
     n = spin + measure
     fx, fy = np.empty(n), np.empty(n)
@@ -126,9 +171,9 @@ def compute(alpha: int, spin: int, measure: int) -> dict:
     for step in range(n):
         u_in = np.float32(U0 * min(1.0, step / RAMP))
         lbm._step(f, g, solid, k, u_in)
-        lbm._bounds(g, sy, sx, u_in)
+        lbm._bounds(g, none, none, u_in)
+        fx[step], fy[step] = _walls(g, *links)    # après les conditions aux limites, avant l'échange f ↔ g
         f, g = g, f
-        fx[step], fy[step] = _forces(f, ly, lx, lopp, lcx, lcy)
         if step % 500 == 0 and time.perf_counter() - t0 > BUDGET:
             raise SystemExit(f"calcul trop long ({time.perf_counter() - t0:.0f} s au pas {step}) : abandon")
     seconds = time.perf_counter() - t0
