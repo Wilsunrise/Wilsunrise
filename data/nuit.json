@@ -3,7 +3,7 @@
  "profile": "NACA 0012",
  "alpha_deg": 0,
  "cz": 0.0,
- "cx": 0.1626,
+ "cx": 0.1593,
  "reynolds": 600,
  "lattice": "D2Q9",
  "grid": [
@@ -18,5 +18,5 @@
  "periods_averaged": 0,
  "window_steps": 10000,
  "tau": 0.536,
- "seconds": 134.5
+ "seconds": 107.5
 }
