@@ -4,9 +4,10 @@ name: Profil quotidien
 # autour du nom) ne dépend pas de la date : elle est calculée une fois, à la main, et commitée.
 # La capsule (generator/reentry.py) et l'aile (generator/flow.py) ne sont plus affichées ni
 # calculées ; leurs générateurs restent dans le dépôt.
-# - Sur main, au plus un petit commit du bot par jour (run planifié) : data/*.json, README
-#   (paramètre ?v=date des images, textes alternatifs, valeurs du jour).
-# Les commits sont signés github-actions[bot] : ils ne comptent pas dans le graphe de Wilson.
+# - Chaque nuit, « le calcul de la nuit » (generator/nuit.py) : un petit écoulement 2D autour d'un
+#   NACA 0012, incidence de 0° à 15° selon le jour ; résultat dans data/nuit.json et une ligne du README.
+# - Sur main, au plus un petit commit par jour (run planifié) : data/*.json, README (valeurs du jour),
+#   au nom de Wilson, seulement si quelque chose a changé.
 #
 # La voiture et l'avion (calculs OpenFOAM, rendu three.js) ne tournent jamais la nuit :
 # seulement à la main, avec les tâches « voiture » et « avion » (60 min au plus pour le calcul).
@@ -59,7 +60,7 @@ jobs:
     name: README
     if: ${{ github.event_name == 'schedule' || inputs.tache == 'profil' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,6 +69,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r generator/requirements.txt
+
+      - name: Calcul de la nuit (profil NACA 0012, Boltzmann sur réseau, moins de 5 min)
+        run: python generator/nuit.py
 
       - name: README (textes alternatifs, date des images, valeurs du jour)
         run: python generator/readme_alt.py
