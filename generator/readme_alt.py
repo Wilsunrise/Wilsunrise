@@ -82,6 +82,11 @@ def markers() -> dict[str, str]:
     if c:
         out["cx"] = fr(c["cx"], 3)
         out["cells"] = fr(c["cells_half_model"] / 1e6, 2)
+    n = data("nuit")
+    if n:
+        out["nuit_alpha"] = str(n["alpha_deg"])
+        out["nuit_cz"] = fr(n["cz"], 2)
+        out["nuit_cx"] = fr(n["cx"], 3)
     a = data("plane")
     if a:
         out["cz"] = fr(a["cz"], 2)
