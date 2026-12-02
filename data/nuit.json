@@ -1,0 +1,18 @@
+{
+ "date": "2026-12-02",
+ "profile": "NACA 0012",
+ "alpha_deg": 0,
+ "cz": -0.008,
+ "cx": 0.1741,
+ "reynolds": 600,
+ "lattice": "D2Q9",
+ "grid": [
+  520,
+  220
+ ],
+ "chord_cells": 90,
+ "steps": 18000,
+ "measured_steps": 4000,
+ "tau": 0.536,
+ "seconds": 69.3
+}
