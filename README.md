@@ -8,7 +8,7 @@
 
 La voiture et l'avion sont calculés sur GitHub Actions. Leurs images sont publiées sur la branche `live-assets`, réécrite à chaque calcul : l'historique de `main` ne grossit pas.
 
-<sub>Calcul de la nuit, 2D, Reynolds 600 : profil à <!--nuit_alpha-->3<!--/nuit_alpha-->°, Cz <!--nuit_cz-->0,16<!--/nuit_cz-->, Cx <!--nuit_cx-->0,162<!--/nuit_cx--> (profil NACA 0012, Boltzmann sur réseau, [`generator/nuit.py`](generator/nuit.py)).</sub>
+<sub>Calcul de la nuit, 2D, Reynolds 600 : profil à <!--nuit_alpha-->4<!--/nuit_alpha-->°, Cz <!--nuit_cz-->0,22<!--/nuit_cz-->, Cx <!--nuit_cx-->0,165<!--/nuit_cx--> (profil NACA 0012, Boltzmann sur réseau, [`generator/nuit.py`](generator/nuit.py)).</sub>
 
 **Bannière.** Le nom est un obstacle dans un écoulement 2D calculé une fois, à la main, sur GitHub Actions : Boltzmann sur réseau (D2Q9), Reynolds 500 sur la hauteur des lettres, 3 mailles par unité (un jambage de lettre en fait une quarantaine), 41 minutes de calcul. Les lignes de courant sont tracées dans l'écoulement moyenné dans le temps (2 449 instants) : la première suit le contour exact de chaque lettre, à moins d'une unité, et ne le quitte qu'aux points d'arrêt et de décollement ; les suivantes s'en éloignent et se libèrent. Les petits tourbillons des creux et le sillage derrière le mot restent. Couleur : la vitesse, avec l'échelle de la voiture, recalée pour garder la même part de rouge et de jaune que la version instantanée. Code : [`generator/banner.py`](generator/banner.py) et [`generator/banner_lbm.py`](generator/banner_lbm.py).
 
