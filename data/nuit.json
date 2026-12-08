@@ -1,9 +1,9 @@
 {
- "date": "2026-12-07",
+ "date": "2026-12-08",
  "profile": "NACA 0012",
- "alpha_deg": 5,
- "cz": 0.259,
- "cx": 0.1679,
+ "alpha_deg": 6,
+ "cz": 0.3,
+ "cx": 0.1718,
  "reynolds": 600,
  "lattice": "D2Q9",
  "grid": [
@@ -18,5 +18,5 @@
  "periods_averaged": 0,
  "window_steps": 10000,
  "tau": 0.536,
- "seconds": 110.8
+ "seconds": 159.4
 }
