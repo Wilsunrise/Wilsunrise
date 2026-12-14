@@ -1,9 +1,9 @@
 {
- "date": "2026-12-13",
+ "date": "2026-12-14",
  "profile": "NACA 0012",
- "alpha_deg": 11,
- "cz": 0.461,
- "cx": 0.2121,
+ "alpha_deg": 12,
+ "cz": 0.486,
+ "cx": 0.2252,
  "reynolds": 600,
  "lattice": "D2Q9",
  "grid": [
@@ -14,9 +14,9 @@
  "steps": 30000,
  "measure_steps": 10000,
  "unsteady": true,
- "shedding_period_steps": 1605.9,
+ "shedding_period_steps": 1604.9,
  "periods_averaged": 6,
- "window_steps": 9636,
+ "window_steps": 9629,
  "tau": 0.536,
- "seconds": 175.6
+ "seconds": 134.9
 }
